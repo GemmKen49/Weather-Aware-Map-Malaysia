@@ -1,0 +1,72 @@
+name: Unzip and push
+
+on:
+  push:
+    branches: [main]
+    paths: [RainRoute.zip]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: unzip-push
+  cancel-in-progress: false
+
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    env:
+      HAS_PAT: ${{ secrets.PUSH_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          token: ${{ secrets.PUSH_TOKEN || github.token }}
+
+      - name: Apply RainRoute.zip
+        id: apply
+        run: |
+          set -euo pipefail
+          if [ ! -f RainRoute.zip ]; then
+            echo "No RainRoute.zip in the repository. Nothing to do."
+            exit 0
+          fi
+          new="$RUNNER_TEMP/new"
+          mkdir -p "$new"
+          unzip -q RainRoute.zip -d "$new"
+          root="$new"
+          # Also accept a ZIP that wraps everything in one folder.
+          if [ ! -f "$root/settings.gradle.kts" ] && [ -f "$new/RainRoute/settings.gradle.kts" ]; then
+            root="$new/RainRoute"
+          fi
+          if [ ! -f "$root/settings.gradle.kts" ] || [ ! -d "$root/app" ]; then
+            echo "::error::The ZIP is not a complete RainRoute project. Nothing was changed."
+            exit 1
+          fi
+          excludes=(--exclude=/.git)
+          if [ "$HAS_PAT" != "true" ]; then
+            excludes+=(--exclude=/.github/workflows)
+            echo "::warning::PUSH_TOKEN is not set, so workflow files were not updated."
+          fi
+          # The repository becomes an exact copy of the ZIP, and the ZIP itself is removed.
+          rsync -a --delete "${excludes[@]}" "$root"/ ./
+          rm -f RainRoute.zip
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes."
+            exit 0
+          fi
+          git commit -q -m "Apply RainRoute.zip"
+          git push
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+
+      # Pushes made with the default token do not start other workflows, so start the build here.
+      - name: Start build
+        if: steps.apply.outputs.pushed == 'true' && env.HAS_PAT != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run build.yml --ref "${{ github.ref_name }}"
