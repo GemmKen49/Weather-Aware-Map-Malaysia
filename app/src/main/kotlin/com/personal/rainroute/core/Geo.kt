@@ -34,6 +34,27 @@ object Geo {
         return 2 * EARTH_M * asin(min(1.0, sqrt(h)))
     }
 
+    /** Initial compass bearing from [a] to [b], in degrees clockwise from north. */
+    fun bearing(a: LatLon, b: LatLon): Double {
+        val lat1 = Math.toRadians(a.lat)
+        val lat2 = Math.toRadians(b.lat)
+        val dLon = Math.toRadians(b.lon - a.lon)
+        val y = sin(dLon) * cos(lat2)
+        val x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLon)
+        return normalize(Math.toDegrees(kotlin.math.atan2(y, x)))
+    }
+
+    fun normalize(degrees: Double): Double = ((degrees % 360) + 360) % 360
+
+    /** Moves part of the way from one angle to another along the shorter arc. */
+    fun blendAngle(from: Double, to: Double, weight: Double): Double {
+        val difference = normalize(to - from + 180) - 180
+        return normalize(from + difference * weight)
+    }
+
+    fun cardinal(degrees: Double): String =
+        listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")[((normalize(degrees) + 22.5) / 45).toInt() % 8]
+
     fun cumulative(line: List<LatLon>): DoubleArray {
         val out = DoubleArray(line.size)
         for (i in 1 until line.size) out[i] = out[i - 1] + distance(line[i - 1], line[i])

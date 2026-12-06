@@ -9,36 +9,41 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.personal.rainroute.App
 import com.personal.rainroute.core.DayForecast
+import com.personal.rainroute.core.Geo
 import com.personal.rainroute.core.LatLon
 import com.personal.rainroute.core.LinkParser
 import com.personal.rainroute.core.ParseResult
 import com.personal.rainroute.core.ParsedLocation
 import com.personal.rainroute.core.Place
+import com.personal.rainroute.core.PlaceSearch
 import com.personal.rainroute.core.Places
 import com.personal.rainroute.core.Route
+import com.personal.rainroute.core.SearchHit
 import com.personal.rainroute.core.Warning
 import com.personal.rainroute.data.AppSettings
 import com.personal.rainroute.data.Cached
+import com.personal.rainroute.data.CameraMemory
+import com.personal.rainroute.data.LocalWeather
 import com.personal.rainroute.data.LinkResolver
 import com.personal.rainroute.data.OfflineKind
 import com.personal.rainroute.data.RouteRain
 import com.personal.rainroute.trip.Trip
 import com.personal.rainroute.trip.TripState
+import com.personal.rainroute.widget.WeatherWidget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
 enum class Tab(val label: String, val icon: String) {
-    MAP("Map", "🗺"), PLACES("Places", "📍"), WEATHER("Weather", "🌧"), SETTINGS("Settings", "⚙")
+    COMPASS("Compass", "🧭"), MAP("Map", "🗺"), PLACES("Places", "📍"), WEATHER("Weather", "🌧"), SETTINGS("Settings", "⚙")
 }
 
 data class Target(val name: String, val point: LatLon, val approximate: Boolean = false)
-
-data class CameraMemory(val point: LatLon, val zoom: Double)
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as App
@@ -60,7 +65,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var message by mutableStateOf<String?>(null)
     var focus by mutableStateOf<LatLon?>(null)
-    var camera: CameraMemory? = null
+    var camera: CameraMemory? = app.memory.camera()
+        private set
+    var mapBearing by mutableStateOf(camera?.bearing ?: 0.0)
+    var resetNorth by mutableStateOf(false)
+    var local by mutableStateOf<Cached<LocalWeather>?>(null)
+        private set
+    var weatherError by mutableStateOf<String?>(null)
+        private set
+    var offlineHits by mutableStateOf<List<SearchHit>>(emptyList())
+        private set
+    var onlineHits by mutableStateOf<List<SearchHit>?>(null)
+        private set
+    var searchNote by mutableStateOf<String?>(null)
+        private set
+    private var searchJob: Job? = null
+    private var onlineJob: Job? = null
+    private var weatherJob: Job? = null
+    private var savedPosition = app.memory.lastPosition()
     var warnings by mutableStateOf<Cached<List<Warning>>?>(null)
         private set
     var forecast by mutableStateOf<Cached<List<DayForecast>>?>(null)
@@ -215,12 +237,75 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         message = "${kind.label} imported"
     }
 
+    fun saveCamera(new: CameraMemory) {
+        camera = new
+        app.memory.saveCamera(new)
+    }
+
+    fun rememberPosition() {
+        val p = position ?: return
+        val last = savedPosition
+        if (last == null || Geo.distance(last, p) > 200) {
+            savedPosition = p
+            app.memory.savePosition(p)
+        }
+    }
+
+    private fun searchCentre() = position ?: camera?.point ?: app.memory.weatherPoint()
+
+    /** Searches the on-device index as the user types. Never uses the network. */
+    fun searchOffline(query: String) {
+        searchJob?.cancel()
+        onlineJob?.cancel()
+        onlineHits = null
+        searchNote = null
+        if (query.trim().length < PlaceSearch.MIN_QUERY || "://" in query) {
+            offlineHits = emptyList()
+            return
+        }
+        val near = searchCentre()
+        searchJob = viewModelScope.launch {
+            delay(350)
+            offlineHits = withContext(Dispatchers.IO) { runCatching { app.offline.search(query, near) }.getOrDefault(emptyList()) }
+        }
+    }
+
+    fun searchOnline(query: String) {
+        onlineJob?.cancel()
+        searchNote = "Searching online…"
+        val near = searchCentre()
+        onlineJob = viewModelScope.launch {
+            try {
+                val hits = app.weather.searchOnline(query, near)
+                onlineHits = hits
+                searchNote = if (hits.isEmpty()) "No online results" else null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                searchNote = "Online search failed. Check your connection."
+            }
+        }
+    }
+
     fun loadWeather(force: Boolean = false) {
-        viewModelScope.launch {
-            runCatching { app.weather.warnings(force) }.onSuccess { warnings = it }
-                .onFailure { message = "Warnings unavailable: ${it.message}" }
-            runCatching { app.weather.forecast(force) }.onSuccess { forecast = it }
-                .onFailure { message = "Forecast unavailable: ${it.message}" }
+        weatherJob?.cancel()
+        weatherError = null
+        if (local == null) local = app.weather.savedLocal()
+        val point = position ?: app.memory.weatherPoint()
+        weatherJob = viewModelScope.launch {
+            suspend fun <T> attempt(label: String, block: suspend () -> T, use: (T) -> Unit) {
+                try {
+                    use(block())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    weatherError = "$label unavailable. Check your connection."
+                }
+            }
+            attempt("Local weather", { app.weather.local(point, force) }) { local = it }
+            attempt("Warnings", { app.weather.warnings(force) }) { warnings = it }
+            attempt("State forecast", { app.weather.forecast(force) }) { forecast = it }
+            WeatherWidget.refreshAll(app)
         }
     }
 }

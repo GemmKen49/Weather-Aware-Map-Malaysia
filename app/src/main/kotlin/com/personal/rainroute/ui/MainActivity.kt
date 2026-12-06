@@ -21,6 +21,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +37,10 @@ import com.personal.rainroute.trip.LocationFeed
 import com.personal.rainroute.trip.TripService
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        const val OPEN_WEATHER = "com.personal.rainroute.OPEN_WEATHER"
+    }
+
     private val vm: AppViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,6 +60,10 @@ class MainActivity : ComponentActivity() {
 
     /** Receives text shared from WhatsApp or Google Maps, and geo: links. */
     private fun handle(intent: Intent?) {
+        if (intent?.action == OPEN_WEATHER) {
+            vm.tab = Tab.WEATHER
+            return
+        }
         val text = when (intent?.action) {
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
             Intent.ACTION_VIEW -> intent.dataString
@@ -94,6 +103,8 @@ private fun Root(vm: AppViewModel) {
         onDispose { }
     }
 
+    LaunchedEffect(vm.position) { vm.rememberPosition() }
+
     Scaffold(
         bottomBar = {
             NavigationBar {
@@ -110,6 +121,7 @@ private fun Root(vm: AppViewModel) {
     ) { padding ->
         Box(Modifier.padding(padding)) {
             when (vm.tab) {
+                Tab.COMPASS -> CompassScreen(vm)
                 Tab.MAP -> MapScreen(vm) {
                     if (!feed.hasPermission()) permissions.launch(wanted)
                     else if (vm.prepareTrip()) TripService.start(context)

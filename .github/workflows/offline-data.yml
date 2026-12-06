@@ -63,6 +63,13 @@ jobs:
           '
           sudo mv work/valhalla_tiles.tar out/
 
+      - name: Place search index
+        run: |
+          set -euo pipefail
+          osmium tags-filter work/peninsula.osm.pbf nwr/name -o "$RUNNER_TEMP/named.osm.pbf"
+          osmium export "$RUNNER_TEMP/named.osm.pbf" -f geojsonseq -o "$RUNNER_TEMP/named.geojsonseq"
+          python3 scripts/build_places.py "$RUNNER_TEMP/named.geojsonseq" out/places.tsv
+
       - name: LRT and MRT network
         run: |
           set -euo pipefail
@@ -75,5 +82,5 @@ jobs:
         run: |
           ls -lh out
           gh release view offline-data >/dev/null 2>&1 || gh release create offline-data --title "Offline data" --notes "Offline map, routing and rail files" --latest=false
-          gh release upload offline-data out/peninsula.pmtiles out/valhalla_tiles.tar out/rail.json --clobber
+          gh release upload offline-data out/peninsula.pmtiles out/valhalla_tiles.tar out/rail.json out/places.tsv --clobber
           gh release edit offline-data --notes "Built $(date -u +%F). Map and routing from OpenStreetMap contributors; rail from data.gov.my."

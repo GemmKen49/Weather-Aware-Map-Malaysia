@@ -11,13 +11,16 @@ A personal, offline-first, rain-aware navigation app for Peninsular (West) Malay
 5. **Add file > Upload files**, upload `RainRoute.zip` (keep that exact name), and commit.
 6. **Actions > Create signing key > Run workflow**. Download the artifact, and save the text inside as a secret named `KEYSTORE_BASE64`. Delete the downloaded file afterwards, or keep it somewhere safe as your key backup.
 7. **Actions > Build APK > Run workflow**. Install `RainRoute.apk` from the `latest-apk` release.
-8. **Actions > Build offline data > Run workflow**. Download the three files from the `offline-data` release over Wi-Fi.
+8. **Actions > Build offline data > Run workflow**. Download the four files from the `offline-data` release over Wi-Fi.
 9. In the app: **Settings > Import a data file**, once per file.
 
 For later updates, upload a new `RainRoute.zip`. **The repository becomes an exact copy of the ZIP**, so edits made directly on GitHub are overwritten.
 
 ## Using it
 
+- Search by place name: results come from your saved places and the offline index. **Search online** (Photon) is used only when tapped.
+- Add the RainRoute weather widget from your home screen. It refreshes about hourly for the last position the app saw.
+- Map colours: orange is expressway, yellow is main road, white is local street.
 - Long-press the map to drop a pin, then Route, Save or Start here.
 - Paste coordinates, plus codes or Google Maps links in the search box, or share them to RainRoute from WhatsApp or Maps. Short links (`maps.app.goo.gl`) need internet once.
 - Check rain before leaving, or Start trip for voice guidance and rain alerts with the screen off.
@@ -27,7 +30,8 @@ For later updates, upload a new `RainRoute.zip`. **The repository becomes an exa
 
 | Feature | Internet |
 |---|---|
-| Map, routing, LRT/MRT, saved places, full links | No |
+| Map, routing, LRT/MRT, saved places, full links, offline place search | No |
+| Online place search, local weather, widget | Yes |
 | Short links | Once per link |
 | Warnings and daily forecast (MET Malaysia, data.gov.my) | Yes, last copy kept |
 | Route rain (Open-Meteo hourly forecast, RainViewer radar) | Yes |
@@ -40,7 +44,7 @@ For later updates, upload a new `RainRoute.zip`. **The repository becomes an exa
 - Radar checks only use rain for places you reach within 30 minutes.
 - LRT/MRT times assume a 5 minute wait per boarding and ignore service hours. KTM Komuter is not included.
 - GPS is unreliable underground.
-- No offline address or business search: search covers places you save.
+- Offline search matches names in OpenStreetMap, not full street addresses. Missing places can be saved by hand.
 - Offline data is a snapshot. Rebuild it every few months.
 
 ## Data credits

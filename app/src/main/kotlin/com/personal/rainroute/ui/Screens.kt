@@ -24,7 +24,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,7 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.personal.rainroute.core.LatLon
 import com.personal.rainroute.core.LinkParser
-import com.personal.rainroute.core.MetMalaysia
 import com.personal.rainroute.core.ParseResult
 import com.personal.rainroute.core.Place
 import com.personal.rainroute.core.Places
@@ -43,7 +41,7 @@ import com.personal.rainroute.data.OfflineKind
 import com.personal.rainroute.trip.TripService
 
 @Composable
-private fun Chips(options: List<String>, selected: (String) -> Boolean, onClick: (String) -> Unit) {
+fun Chips(options: List<String>, selected: (String) -> Boolean, onClick: (String) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         options.forEach { FilterChip(selected = selected(it), onClick = { onClick(it) }, label = { Text(it) }) }
     }
@@ -142,58 +140,6 @@ fun PlacesScreen(vm: AppViewModel) {
 }
 
 @Composable
-fun WeatherScreen(vm: AppViewModel) {
-    LaunchedEffect(Unit) { vm.loadWeather() }
-    val mine = vm.settings.states
-    Column(Modifier.fillMaxSize().padding(12.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("My states", style = MaterialTheme.typography.titleMedium)
-        Chips(MetMalaysia.PENINSULA_STATES, { it in mine }) {
-            vm.update(vm.settings.copy(states = if (it in mine) mine - it else mine + it))
-        }
-        Button(onClick = { vm.loadWeather(force = true) }) { Text("Refresh now") }
-        vm.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-
-        Text("MET Malaysia warnings", style = MaterialTheme.typography.titleLarge)
-        val warnings = vm.warnings
-        if (warnings == null) {
-            Text("Not loaded yet")
-        } else {
-            Text("Updated ${clock(warnings.fetchedAt)}" + if (warnings.stale) " (offline copy)" else "", style = MaterialTheme.typography.bodySmall)
-            val relevant = warnings.value.filter { w -> w.states.any { it in mine } }
-            if (relevant.isEmpty()) Text("No active warnings naming your states")
-            relevant.forEach { w ->
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(w.title, style = MaterialTheme.typography.titleMedium)
-                        Text(w.text)
-                        w.validTo?.let { Text("Until ${clock(it)}", style = MaterialTheme.typography.bodySmall) }
-                    }
-                }
-            }
-        }
-
-        Text("Daily forecast", style = MaterialTheme.typography.titleLarge)
-        vm.forecast?.let { f ->
-            Text("Updated ${clock(f.fetchedAt)}" + if (f.stale) " (offline copy)" else "", style = MaterialTheme.typography.bodySmall)
-            f.value.filter { day -> mine.any { day.place.contains(it, true) || it.contains(day.place, true) } }
-                .groupBy { it.place }
-                .forEach { (place, days) ->
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(place, style = MaterialTheme.typography.titleMedium)
-                            days.take(4).forEach { d ->
-                                Text("${d.date}  ${d.minTemp}–${d.maxTemp}°C", style = MaterialTheme.typography.titleSmall)
-                                Text("AM ${d.morning} · PM ${d.afternoon} · Night ${d.night}", style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                }
-        }
-        Text("Data: MET Malaysia via data.gov.my. Route rain: Open-Meteo and RainViewer.", style = MaterialTheme.typography.bodySmall)
-    }
-}
-
-@Composable
 private fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
@@ -217,6 +163,7 @@ fun SettingsScreen(vm: AppViewModel) {
         vm.busy?.let { Text(it) }
         vm.message?.let { Text(it) }
         Text("Get the files from your repo's \"offline-data\" release.", style = MaterialTheme.typography.bodySmall)
+        Text("Orange roads: expressways. Yellow: main roads. White: local streets.", style = MaterialTheme.typography.bodySmall)
 
         Text("Trip", style = MaterialTheme.typography.titleLarge)
         Toggle("Rain alerts during trips (uses data)", s.rainAlerts) { vm.update(s.copy(rainAlerts = it)) }

@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">RainRoute</string>
+    <string name="widget_description">Local weather and rain chance</string>
 </resources>

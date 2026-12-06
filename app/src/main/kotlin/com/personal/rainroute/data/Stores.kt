@@ -3,8 +3,11 @@ package com.personal.rainroute.data
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.personal.rainroute.core.LatLon
 import com.personal.rainroute.core.Place
+import com.personal.rainroute.core.PlaceSearch
 import com.personal.rainroute.core.Places
+import com.personal.rainroute.core.SearchHit
 import com.personal.rainroute.core.RailNetwork
 import com.personal.rainroute.core.TravelMode
 import java.io.File
@@ -48,6 +51,41 @@ class SettingsStore(context: Context) {
     }
 }
 
+data class CameraMemory(val point: LatLon, val zoom: Double, val bearing: Double = 0.0)
+
+/** Remembers where the map was left and the last GPS position, across app restarts. */
+class MapMemory(context: Context) {
+    private val prefs = context.getSharedPreferences("map", Context.MODE_PRIVATE)
+
+    private fun point(prefix: String): LatLon? {
+        val lat = prefs.getString("${prefix}Lat", null)?.toDoubleOrNull() ?: return null
+        val lon = prefs.getString("${prefix}Lon", null)?.toDoubleOrNull() ?: return null
+        return LatLon(lat, lon).takeIf { it.isValid }
+    }
+
+    fun camera(): CameraMemory? = point("camera")?.let {
+        CameraMemory(it, prefs.getFloat("zoom", 10f).toDouble(), prefs.getFloat("bearing", 0f).toDouble())
+    }
+
+    fun saveCamera(c: CameraMemory) {
+        prefs.edit()
+            .putString("cameraLat", c.point.lat.toString())
+            .putString("cameraLon", c.point.lon.toString())
+            .putFloat("zoom", c.zoom.toFloat())
+            .putFloat("bearing", c.bearing.toFloat())
+            .apply()
+    }
+
+    fun lastPosition(): LatLon? = point("me")
+
+    fun savePosition(p: LatLon) {
+        prefs.edit().putString("meLat", p.lat.toString()).putString("meLon", p.lon.toString()).apply()
+    }
+
+    /** Where weather should be shown when there is no live GPS fix. */
+    fun weatherPoint(): LatLon = lastPosition() ?: camera()?.point ?: LatLon(3.139, 101.6869)
+}
+
 private fun File.replaceWith(temp: File) {
     if (!temp.renameTo(this)) {
         delete()
@@ -78,6 +116,7 @@ enum class OfflineKind(val fileName: String, val label: String) {
     MAP("peninsula.pmtiles", "Offline map"),
     ROUTING("valhalla_tiles.tar", "Offline routing"),
     RAIL("rail.json", "LRT/MRT network"),
+    SEARCH("places.tsv", "Place search index"),
 }
 
 class OfflineFiles(private val context: Context) {
@@ -90,6 +129,10 @@ class OfflineFiles(private val context: Context) {
     fun rail(): RailNetwork? =
         if (!has(OfflineKind.RAIL)) null else runCatching { RailNetwork.parse(file(OfflineKind.RAIL).readText()) }.getOrNull()
 
+    fun search(query: String, near: LatLon): List<SearchHit> =
+        if (!has(OfflineKind.SEARCH)) emptyList()
+        else file(OfflineKind.SEARCH).useLines { PlaceSearch.searchIndex(it, query, near) }
+
     /** Copies a file picked by the user into app storage, recognised by its extension. */
     fun import(uri: Uri): OfflineKind {
         val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
@@ -99,7 +142,8 @@ class OfflineFiles(private val context: Context) {
             "pmtiles" -> OfflineKind.MAP
             "tar" -> OfflineKind.ROUTING
             "json" -> OfflineKind.RAIL
-            else -> error("Pick a .pmtiles, .tar or rail .json file")
+            "tsv" -> OfflineKind.SEARCH
+            else -> error("Pick a .pmtiles, .tar, rail .json or places .tsv file")
         }
         val temp = File(dir, kind.fileName + ".part")
         try {
@@ -112,6 +156,10 @@ class OfflineFiles(private val context: Context) {
                 require(String(magic) == "PMTiles") { "Not a PMTiles map file" }
             }
             if (kind == OfflineKind.RAIL) require(RailNetwork.parse(temp.readText()).stations.isNotEmpty()) { "No stations found" }
+            if (kind == OfflineKind.SEARCH) {
+                val first = temp.useLines { it.firstOrNull() }
+                require(first != null && first.split('\t').size >= 4) { "Not a place search index" }
+            }
             file(kind).replaceWith(temp)
         } finally {
             temp.delete()

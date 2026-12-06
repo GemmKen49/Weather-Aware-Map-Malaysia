@@ -153,6 +153,48 @@ class CoreTest {
         assertNull(net.path("d", "a"))
     }
 
+    @Test fun compassMaths() {
+        assertEquals(90.0, Geo.bearing(LatLon(3.0, 101.0), LatLon(3.0, 101.1)), 0.1)
+        assertEquals("N", Geo.cardinal(359.0))
+        assertEquals("NW", Geo.cardinal(-45.0))
+        assertEquals(0.0, Geo.blendAngle(350.0, 10.0, 0.5), 1e-9)
+    }
+
+    @Test fun offlineSearchRanksNameThenDistance() {
+        val lines = sequenceOf(
+            "Sunway Pyramid\tmall\t3.0733\t101.6067\t",
+            "Pyramid Cafe\tcafe\t3.1390\t101.6869\t",
+            "Pusat Beli Belah\tmall\t3.2\t101.7\tPyramid Annex",
+            "broken line pyramid",
+        )
+        val hits = PlaceSearch.searchIndex(lines, "pyramid", LatLon(3.139, 101.6869))
+        assertEquals(listOf("Pyramid Cafe", "Sunway Pyramid", "Pusat Beli Belah"), hits.map { it.name })
+        assertTrue(PlaceSearch.searchIndex(sequenceOf("Ab\tcafe\t3.0\t101.0"), "ab", LatLon(3.0, 101.0)).isEmpty())
+        assertEquals("Sunway Pyramid", PlaceSearch.searchIndex(sequenceOf("Sunway Pyramid\tmall\t3.07\t101.6\t"), "pyramid mall", LatLon(3.0, 101.0)).single().name)
+    }
+
+    @Test fun onlineSearchParsing() {
+        val json = """{"features":[{"geometry":{"coordinates":[101.6067,3.0733]},"properties":{"name":"Sunway Pyramid","city":"Subang Jaya","state":"Selangor"}}]}"""
+        val hit = PlaceSearch.parseOnline(json).single()
+        assertEquals("Subang Jaya, Selangor", hit.detail)
+        assertPoint(3.0733, 101.6067, hit.point)
+        assertEquals("Subang Jaya", PlaceSearch.parseAreaName(json))
+        assertTrue(PlaceSearch.onlineUrl("mid valley", LatLon(3.1, 101.6)).contains("q=mid+valley"))
+    }
+
+    @Test fun weatherOverviewParsing() {
+        val now = 1_796_500_000L
+        val json = """{"current":{"temperature_2m":27.6,"apparent_temperature":32.4,"relative_humidity_2m":81,"precipitation":0.2,"weather_code":95,"wind_speed_10m":5.5,"is_day":0},
+          "hourly":{"time":[${now - 7200},$now,${now + 3600}],"temperature_2m":[26,27,28],"precipitation_probability":[1,null,70],"weather_code":[0,1,61]},
+          "daily":{"time":[${now - 200000},$now,${now + 86400}],"temperature_2m_min":[20,24,25],"temperature_2m_max":[30,32,33],"precipitation_probability_max":[1,80,60],"weather_code":[0,95,3]}}"""
+        val o = WeatherText.parse(json, now)
+        assertEquals(28, o.current.temperature)
+        assertEquals(2, o.hours.size)
+        assertEquals(2, o.days.size)
+        assertEquals("Today", WeatherText.day(o.days[0].time, now))
+        assertEquals("Thunderstorm", WeatherText.label(o.current.code))
+    }
+
     @Test fun placesRoundTripAndSearch() {
         val list = listOf(Place("1", "Mid Valley", "Mall", LatLon(3.1177, 101.6774)), Place("2", "Home", "Home", LatLon(3.0, 101.0)))
         assertEquals(list, Places.decode(Places.encode(list)))

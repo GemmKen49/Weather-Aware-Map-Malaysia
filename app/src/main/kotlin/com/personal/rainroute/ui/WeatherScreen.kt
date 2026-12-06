@@ -1,0 +1,206 @@
+package com.personal.rainroute.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.personal.rainroute.core.MetMalaysia
+import com.personal.rainroute.core.Overview
+import com.personal.rainroute.core.Warning
+import com.personal.rainroute.core.WeatherText
+
+@Composable
+private fun Section(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            title?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
+            content()
+        }
+    }
+}
+
+@Composable
+private fun Hero(o: Overview) {
+    val c = o.current
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(WeatherText.icon(c.code, c.isDay), fontSize = 64.sp, lineHeight = 76.sp)
+        Text("${c.temperature}°", fontSize = 80.sp, lineHeight = 92.sp)
+        Text(WeatherText.label(c.code), style = MaterialTheme.typography.titleLarge)
+        o.days.firstOrNull()?.let { Text("High ${it.max}° · Low ${it.min}°") }
+    }
+    Section {
+        Row(Modifier.fillMaxWidth()) {
+            listOf(
+                "Feels like" to "${c.feelsLike}°",
+                "Humidity" to "${c.humidity}%",
+                "Wind" to "${c.windKmh} km/h",
+                "Rain" to "${c.rainMm} mm",
+            ).forEach { (name, value) ->
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(value, style = MaterialTheme.typography.titleMedium)
+                    Text(name, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Forecasts(o: Overview) {
+    val now = System.currentTimeMillis() / 1000
+    Section("Next 24 hours") {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            items(o.hours) { h ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(WeatherText.hour(h.time), style = MaterialTheme.typography.labelMedium)
+                    Text(WeatherText.icon(h.code), fontSize = 24.sp)
+                    Text("${h.temperature}°", style = MaterialTheme.typography.titleMedium)
+                    Text("💧${h.rainChance}%", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+    Section("7 days") {
+        o.days.forEach { d ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(WeatherText.day(d.time, now), Modifier.weight(1f))
+                Text("💧${d.rainChance}%", Modifier.width(72.dp), style = MaterialTheme.typography.labelMedium)
+                Text(WeatherText.icon(d.code), Modifier.width(44.dp), fontSize = 22.sp)
+                Text("${d.max}° / ${d.min}°", Modifier.width(84.dp), textAlign = TextAlign.End)
+            }
+        }
+    }
+}
+
+@Composable
+private fun WarningCard(warning: Warning) {
+    var open by remember(warning) { mutableStateOf(false) }
+    Card(
+        Modifier.fillMaxWidth().clickable { open = !open },
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("⚠️ ${warning.title}", style = MaterialTheme.typography.titleSmall)
+            Text(warning.states.joinToString(", "), style = MaterialTheme.typography.bodySmall)
+            if (open) Text(warning.text, style = MaterialTheme.typography.bodyMedium)
+            val until = warning.validTo?.let { "Until ${clock(it)} · " }.orEmpty()
+            Text(until + if (open) "tap to hide" else "tap for details", style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
+fun WeatherScreen(vm: AppViewModel) {
+    // Reload once when the first GPS fix arrives. Fresh saved data is reused.
+    LaunchedEffect(vm.position != null) { vm.loadWeather() }
+    val mine = vm.settings.states
+    var choosing by remember { mutableStateOf(false) }
+    var showState by remember { mutableStateOf(false) }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        val local = vm.local
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(local?.value?.area ?: "Weather", style = MaterialTheme.typography.headlineSmall)
+                local?.let {
+                    Text("Updated ${clock(it.fetchedAt)}" + if (it.stale) " · saved copy" else "", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            TextButton(onClick = { vm.loadWeather(force = true) }) { Text("Refresh") }
+        }
+        vm.weatherError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+
+        vm.warnings?.let { cached ->
+            val relevant = cached.value.filter { w -> w.states.any { it in mine } }
+            if (relevant.isEmpty()) {
+                Text("✓ No MET warnings for your states" + if (cached.stale) " (saved copy)" else "", style = MaterialTheme.typography.bodyMedium)
+            } else {
+                relevant.forEach { WarningCard(it) }
+            }
+        }
+
+        if (local == null) Text("No weather saved yet.") else {
+            Hero(local.value.overview)
+            Forecasts(local.value.overview)
+        }
+
+        Section {
+            Text(
+                (if (showState) "▾ " else "▸ ") + "MET Malaysia state forecast",
+                Modifier.fillMaxWidth().clickable { showState = !showState },
+                style = MaterialTheme.typography.titleSmall,
+            )
+            if (showState) {
+                val days = vm.forecast?.value.orEmpty()
+                    .filter { day -> mine.any { day.place.contains(it, true) || it.contains(day.place, true) } }
+                if (days.isEmpty()) Text("No forecast for your states yet")
+                days.groupBy { it.place }.forEach { (place, list) ->
+                    Text(place, style = MaterialTheme.typography.titleMedium)
+                    list.take(3).forEach { d ->
+                        Column {
+                            Text("${d.date} · ${d.minTemp}–${d.maxTemp}°C", style = MaterialTheme.typography.labelLarge)
+                            Text("Morning: ${d.morning}\nAfternoon: ${d.afternoon}\nNight: ${d.night}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+        TextButton(onClick = { choosing = true }) { Text("Warning states: ${mine.joinToString(", ").ifEmpty { "none" }} · Change") }
+        Text(
+            "Local weather is a model estimate from Open-Meteo. Warnings and state forecast: MET Malaysia via data.gov.my. Area names: Photon.",
+            style = MaterialTheme.typography.labelSmall,
+        )
+    }
+
+    if (choosing) {
+        AlertDialog(
+            onDismissRequest = { choosing = false },
+            title = { Text("My states") },
+            text = {
+                Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
+                    MetMalaysia.PENINSULA_STATES.forEach { state ->
+                        val toggle = { vm.update(vm.settings.copy(states = if (state in mine) mine - state else mine + state)) }
+                        Row(Modifier.fillMaxWidth().clickable { toggle() }, verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(state in mine, onCheckedChange = { toggle() })
+                            Text(state)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { choosing = false }) { Text("Done") } },
+        )
+    }
+}

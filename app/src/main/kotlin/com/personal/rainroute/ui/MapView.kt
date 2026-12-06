@@ -15,6 +15,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.personal.rainroute.core.LatLon
 import com.personal.rainroute.core.Route
+import com.personal.rainroute.data.CameraMemory
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -24,6 +25,12 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.sources.GeoJsonSource
+
+private fun saveView(vm: AppViewModel, map: MapLibreMap) {
+    val c = map.cameraPosition
+    val target = c.target ?: return
+    vm.saveCamera(CameraMemory(LatLon(target.latitude, target.longitude), c.zoom, c.bearing))
+}
 
 @Composable
 fun OfflineMap(vm: AppViewModel, route: Route?, me: LatLon?, follow: Boolean, modifier: Modifier = Modifier) {
@@ -41,7 +48,10 @@ fun OfflineMap(vm: AppViewModel, route: Route?, me: LatLon?, follow: Boolean, mo
             when (event) {
                 Lifecycle.Event.ON_START -> mapView.onStart()
                 Lifecycle.Event.ON_RESUME -> mapView.onResume()
-                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                Lifecycle.Event.ON_PAUSE -> {
+                    map?.let { saveView(vm, it) }
+                    mapView.onPause()
+                }
                 Lifecycle.Event.ON_STOP -> mapView.onStop()
                 else -> Unit
             }
@@ -49,9 +59,7 @@ fun OfflineMap(vm: AppViewModel, route: Route?, me: LatLon?, follow: Boolean, mo
         lifecycle.addObserver(observer)
         onDispose {
             lifecycle.removeObserver(observer)
-            map?.cameraPosition?.let { c ->
-                c.target?.let { vm.camera = CameraMemory(LatLon(it.latitude, it.longitude), c.zoom) }
-            }
+            map?.let { saveView(vm, it) }
             mapView.onPause()
             mapView.onStop()
             mapView.onDestroy()
@@ -62,7 +70,11 @@ fun OfflineMap(vm: AppViewModel, route: Route?, me: LatLon?, follow: Boolean, mo
         mapView.getMapAsync { ready ->
             val start = vm.camera ?: CameraMemory(LatLon(3.139, 101.6869), 10.0)
             ready.cameraPosition = CameraPosition.Builder()
-                .target(LatLng(start.point.lat, start.point.lon)).zoom(start.zoom).build()
+                .target(LatLng(start.point.lat, start.point.lon)).zoom(start.zoom).bearing(start.bearing).build()
+            ready.uiSettings.isCompassEnabled = false // Replaced by the app's own compass button.
+            vm.mapBearing = start.bearing
+            ready.addOnCameraMoveListener { vm.mapBearing = ready.cameraPosition.bearing }
+            ready.addOnCameraIdleListener { saveView(vm, ready) }
             ready.addOnMapLongClickListener {
                 vm.select(Target("Dropped pin", LatLon(it.latitude, it.longitude)))
                 true
@@ -85,6 +97,13 @@ fun OfflineMap(vm: AppViewModel, route: Route?, me: LatLon?, follow: Boolean, mo
     LaunchedEffect(style, vm.places) { set("places", MapStyle.points(vm.places.map { it.point to it.name })) }
     LaunchedEffect(style, vm.target) { set("target", MapStyle.points(listOfNotNull(vm.target?.let { it.point to "" }))) }
     LaunchedEffect(style, me) { set("me", MapStyle.points(listOfNotNull(me?.let { it to "" }))) }
+
+    LaunchedEffect(map, vm.resetNorth) {
+        val m = map ?: return@LaunchedEffect
+        if (!vm.resetNorth) return@LaunchedEffect
+        m.animateCamera(CameraUpdateFactory.bearingTo(0.0))
+        vm.resetNorth = false
+    }
 
     LaunchedEffect(map, vm.focus) {
         val m = map ?: return@LaunchedEffect

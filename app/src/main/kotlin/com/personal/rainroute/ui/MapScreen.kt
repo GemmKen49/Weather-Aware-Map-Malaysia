@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
@@ -29,6 +31,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.personal.rainroute.core.Geo
+import com.personal.rainroute.core.LatLon
+import com.personal.rainroute.core.PlaceSearch
 import com.personal.rainroute.core.Places
 import com.personal.rainroute.core.TravelMode
 import com.personal.rainroute.data.OfflineKind
@@ -52,6 +57,15 @@ private fun RainReport(rain: RouteRain) {
 }
 
 @Composable
+private fun SearchRow(name: String, detail: String, point: LatLon, me: LatLon?, onClick: () -> Unit) {
+    val away = me?.let { TripService.distanceText(Geo.distance(it, point)) }
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp)) {
+        Text(name)
+        Text(listOfNotNull(away, detail.ifBlank { null }).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
 fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
     val trip by Trip.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -72,24 +86,39 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
                 Column(Modifier.padding(8.dp)) {
                     OutlinedTextField(
                         value = query,
-                        onValueChange = { query = it },
-                        label = { Text("Saved place, coordinates or map link") },
+                        onValueChange = { query = it; vm.searchOffline(it) },
+                        label = { Text("Search a place, or paste a link") },
                         modifier = Modifier.fillMaxWidth(),
                         maxLines = 3,
                     )
                     if (query.isNotBlank()) {
-                        Places.search(vm.places, query, vm.position).take(5).forEach { p ->
-                            Text(
-                                "${p.name}  ·  ${p.category}",
-                                Modifier.fillMaxWidth().clickable {
-                                    vm.select(Target(p.name, p.point))
-                                    query = ""
-                                }.padding(10.dp),
-                            )
+                        fun choose(name: String, point: LatLon) {
+                            vm.select(Target(name, point))
+                            query = ""
+                            vm.searchOffline("")
                         }
-                        Row {
-                            TextButton(onClick = { vm.importText(query); query = "" }) { Text("Read as link or coordinates") }
-                            TextButton(onClick = { query = "" }) { Text("Clear") }
+                        Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
+                            Places.search(vm.places, query, vm.position).take(5).forEach { p ->
+                                SearchRow("★ ${p.name}", p.category, p.point, vm.position) { choose(p.name, p.point) }
+                            }
+                            vm.offlineHits.forEach { h ->
+                                SearchRow(h.name, h.detail, h.point, vm.position) { choose(h.name, h.point) }
+                            }
+                            vm.onlineHits?.forEach { h ->
+                                SearchRow("🌐 ${h.name}", h.detail, h.point, vm.position) { choose(h.name, h.point) }
+                            }
+                        }
+                        vm.searchNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        if (!vm.hasOffline(OfflineKind.SEARCH)) {
+                            Text("No offline search index yet.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState())) {
+                            TextButton(
+                                onClick = { vm.searchOnline(query) },
+                                enabled = query.trim().length >= PlaceSearch.MIN_QUERY && "://" !in query,
+                            ) { Text("Search online") }
+                            TextButton(onClick = { vm.importText(query); query = "" }) { Text("Read link") }
+                            TextButton(onClick = { query = ""; vm.searchOffline("") }) { Text("Clear") }
                         }
                     }
                     if (!vm.hasOffline(OfflineKind.MAP)) {
@@ -100,7 +129,8 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
         }
 
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp), horizontalAlignment = Alignment.End) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                MiniCompass(vm.mapBearing) { vm.resetNorth = true }
                 Button(onClick = { vm.update(vm.settings.copy(radarOverlay = !vm.settings.radarOverlay)) }) {
                     Text(if (vm.settings.radarOverlay) "Radar on" else "Radar off")
                 }

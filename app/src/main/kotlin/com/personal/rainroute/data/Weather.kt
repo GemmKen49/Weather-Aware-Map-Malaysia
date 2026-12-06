@@ -7,6 +7,10 @@ import com.personal.rainroute.core.DayForecast
 import com.personal.rainroute.core.Geo
 import com.personal.rainroute.core.LatLon
 import com.personal.rainroute.core.MetMalaysia
+import com.personal.rainroute.core.Overview
+import com.personal.rainroute.core.PlaceSearch
+import com.personal.rainroute.core.SearchHit
+import com.personal.rainroute.core.WeatherText
 import com.personal.rainroute.core.Rain
 import com.personal.rainroute.core.RainLevel
 import com.personal.rainroute.core.RainSample
@@ -23,6 +27,8 @@ import java.time.ZoneOffset
 
 data class Cached<T>(val value: T, val fetchedAt: Long, val stale: Boolean)
 
+data class LocalWeather(val area: String, val point: LatLon, val overview: Overview)
+
 data class RadarFrame(val host: String, val path: String, val time: Long) {
     val tileTemplate: String get() = "$host$path/256/{z}/{x}/{y}/2/1_0.png"
 }
@@ -30,6 +36,9 @@ data class RadarFrame(val host: String, val path: String, val time: Long) {
 data class RouteRain(val samples: List<RainSample>, val summary: String, val checkedAt: Long, val problems: List<String>)
 
 private fun now() = System.currentTimeMillis() / 1000
+
+private const val OVERVIEW_TTL = 30 * 60L
+private const val UNKNOWN_AREA = "My location"
 
 class WeatherRepository(context: Context) {
     private val dir = File(context.filesDir, "weather").apply { mkdirs() }
@@ -61,6 +70,52 @@ class WeatherRepository(context: Context) {
         val raw = cachedText("forecast.json", MetMalaysia.FORECAST_URL, 6 * 3600, force)
         val today = LocalDate.now(ZoneOffset.ofHours(8)).toString()
         Cached(MetMalaysia.parseForecast(raw.value, today), raw.fetchedAt, raw.stale)
+    }
+
+    private val overviewFile get() = File(dir, "overview.json")
+
+    private fun savedOverview(): JSONObject? =
+        runCatching { JSONObject(overviewFile.readText()) }.getOrNull()
+
+    private fun read(saved: JSONObject, stale: Boolean): Cached<LocalWeather> {
+        val point = LatLon(saved.getDouble("lat"), saved.getDouble("lon"))
+        val fetched = saved.getLong("at")
+        return Cached(LocalWeather(saved.getString("area"), point, WeatherText.parse(saved.getString("body"), now())), fetched, stale)
+    }
+
+    /** The saved copy only, for showing something instantly without using data. */
+    fun savedLocal(): Cached<LocalWeather>? =
+        savedOverview()?.let { runCatching { read(it, now() - it.getLong("at") > OVERVIEW_TTL) }.getOrNull() }
+
+    suspend fun local(point: LatLon, force: Boolean = false): Cached<LocalWeather> = withContext(Dispatchers.IO) {
+        val saved = savedOverview()
+        val savedPoint = saved?.let { LatLon(it.optDouble("lat"), it.optDouble("lon")) }
+        val near = savedPoint != null && Geo.distance(savedPoint, point) < 3000
+        if (!force && saved != null && near && now() - saved.optLong("at") < OVERVIEW_TTL) return@withContext read(saved, false)
+        try {
+            val body = Net.text(WeatherText.url(point))
+            WeatherText.parse(body, now()) // Only keep responses that can be read.
+            val knownArea = if (near) saved?.optString("area").orEmpty() else ""
+            val area = knownArea.takeIf { it.isNotBlank() && it != UNKNOWN_AREA }
+                ?: runCatching { PlaceSearch.parseAreaName(Net.text(PlaceSearch.reverseUrl(point))) }.getOrNull()
+                ?: UNKNOWN_AREA
+            val fresh = JSONObject().put("lat", point.lat).put("lon", point.lon).put("at", now()).put("area", area).put("body", body)
+            val temp = File.createTempFile("overview", ".tmp", dir)
+            temp.writeText(fresh.toString())
+            if (!temp.renameTo(overviewFile)) temp.delete()
+            read(fresh, false)
+        } catch (e: java.io.IOException) {
+            if (saved == null) throw e
+            read(saved, true)
+        }
+    }
+
+    /** Active warnings from the saved copy, without going online. */
+    fun savedWarnings(): List<Warning> =
+        runCatching { MetMalaysia.parseWarnings(File(dir, "warnings.json").readText(), now()) }.getOrDefault(emptyList())
+
+    suspend fun searchOnline(query: String, near: LatLon): List<SearchHit> = withContext(Dispatchers.IO) {
+        PlaceSearch.parseOnline(Net.text(PlaceSearch.onlineUrl(query, near)))
     }
 
     suspend fun radarFrame(): RadarFrame = withContext(Dispatchers.IO) { radarLock.withLock { frame() } }
