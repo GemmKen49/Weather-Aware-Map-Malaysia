@@ -98,7 +98,7 @@ class RoutePlanner(private val context: Context, private val files: OfflineFiles
                     shape.size,
                 ),
             )
-            shape.addAll(ride.stations.map { it.point })
+            shape.addAll(ride.shape)
         }
         maneuvers.add(Maneuver("Get off at ${path.alight.name}", shape.size - 1))
         val offset = shape.size

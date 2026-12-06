@@ -74,7 +74,9 @@ jobs:
         run: |
           set -euo pipefail
           curl -sfL --retry 3 -o work-rail.zip "https://api.data.gov.my/gtfs-static/prasarana?category=rapid-rail-kl"
-          python3 scripts/build_rail.py work-rail.zip out/rail.json
+          osmium tags-filter work/peninsula.osm.pbf w/railway=subway,light_rail,monorail,rail -o "$RUNNER_TEMP/tracks.osm.pbf"
+          osmium export "$RUNNER_TEMP/tracks.osm.pbf" -f geojsonseq -o "$RUNNER_TEMP/tracks.geojsonseq"
+          python3 scripts/build_rail.py work-rail.zip out/rail.json "$RUNNER_TEMP/tracks.geojsonseq"
 
       - name: Publish release
         env:

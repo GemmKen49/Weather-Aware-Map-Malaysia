@@ -40,7 +40,7 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 
 enum class Tab(val label: String, val icon: String) {
-    COMPASS("Compass", "🧭"), MAP("Map", "🗺"), PLACES("Places", "📍"), WEATHER("Weather", "🌧"), SETTINGS("Settings", "⚙")
+    COMPASS("Compass", "🧭"), PLACES("Places", "📍"), MAP("Map", "🗺"), WEATHER("Weather", "🌧"), SETTINGS("Settings", "⚙")
 }
 
 data class Target(
@@ -79,6 +79,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var quick by mutableStateOf<Pick?>(null)
     var shareFor by mutableStateOf<Target?>(null)
     var infoMinimized by mutableStateOf(false)
+    var routeMinimized by mutableStateOf(false)
+    var searchOpen by mutableStateOf(false)
     var weatherSpot by mutableStateOf(app.memory.weatherSpot())
         private set
     var mapZoom by mutableStateOf(camera0?.zoom ?: 10.0)
@@ -176,6 +178,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         target = newTarget
         message = null
         infoMinimized = false
+        searchOpen = false
         if (newTarget != null) {
             focus = newTarget.point
             tab = Tab.MAP
@@ -251,6 +254,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         routeFrom = null
         route = null
         routeRain = null
+        routeMinimized = false
     }
 
     fun removeStop(index: Int) {

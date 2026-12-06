@@ -144,8 +144,13 @@ object Geo {
         return listOf(5.0, 2.0, 1.0).map { it * base }.first { it <= maxMeters }
     }
 
-    fun scaleLabel(meters: Double): String =
-        if (meters >= 1000) "${(meters / 1000).toInt()} km" else "${meters.toInt()} m"
+    /** "2 km", "1.25 km", "250 m", "0.5 m": up to two decimals, trailing zeros dropped. */
+    fun scaleLabel(meters: Double): String {
+        val km = meters >= 1000
+        val value = if (km) meters / 1000 else meters
+        val text = String.format(java.util.Locale.ROOT, "%.2f", value).trimEnd('0').trimEnd('.')
+        return "${text.ifEmpty { "0" }} ${if (km) "km" else "m"}"
+    }
 
     /** Signed turn from facing [heading] to a [bearing]: negative is left, positive is right. */
     fun turn(heading: Double, bearing: Double): Double = normalize(bearing - heading + 180) - 180

@@ -153,6 +153,19 @@ class CoreTest {
         assertNull(net.path("d", "a"))
     }
 
+    @Test fun railPathFollowsTrackShape() {
+        val net = RailNetwork.parse(
+            """{"stations":[
+              {"id":"a","name":"A","lat":3.00,"lon":101.00},{"id":"b","name":"B","lat":3.00,"lon":101.02},
+              {"id":"c","name":"C","lat":3.02,"lon":101.02}],
+             "edges":[{"from":"a","to":"b","seconds":120,"line":"Red","shape":[[3.0,101.0],[3.01,101.01],[3.0,101.02]]},
+                      {"from":"b","to":"c","seconds":120,"line":"Red"}]}""",
+        )
+        val ride = net.path("a", "c")!!.rides.single()
+        assertEquals(listOf(3.0, 3.01, 3.0, 3.02), ride.shape.map { it.lat })
+        assertEquals(3, ride.stations.size)
+    }
+
     @Test fun compassMaths() {
         assertEquals(90.0, Geo.bearing(LatLon(3.0, 101.0), LatLon(3.0, 101.1)), 0.1)
         assertEquals("N", Geo.cardinal(359.0))
@@ -211,6 +224,10 @@ class CoreTest {
         assertEquals(1.0, Geo.scaleStep(1.5), 1e-9)
         assertEquals("2 km", Geo.scaleLabel(2000.0))
         assertEquals("500 m", Geo.scaleLabel(500.0))
+        assertEquals("1.25 km", Geo.scaleLabel(1250.0))
+        assertEquals("250 m", Geo.scaleLabel(250.0))
+        assertEquals("0.5 m", Geo.scaleLabel(0.5))
+        assertEquals("0 m", Geo.scaleLabel(0.0))
         // Zoom 0 spans the world in 512 dp, so one dp is about 78 km at the equator.
         assertEquals(78271.5, Geo.metersPerDp(0.0, 0.0), 1.0)
         assertTrue(Geo.metersPerDp(3.0, 15.0) < Geo.metersPerDp(3.0, 14.0))

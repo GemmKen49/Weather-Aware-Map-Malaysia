@@ -26,7 +26,10 @@ For later updates, upload a new `RainRoute.zip`. **The repository becomes an exa
 - The route line turns yellow, orange or red where rain is detected or forecast, after you tap Check rain or during a trip.
 - During a trip you also get a notification for each MET Malaysia warning that names a state ticked on the Weather page.
 - **Weather location**: on the Weather page tap Change to use a saved place, a spot on the map or typed coordinates. It shows as a purple pin on the map (replacing the saved place's green pin), and GPS is used again when you remove it.
-- The compass on the map (bottom centre) turns the map north-up when tapped. The Compass tab can point at north or at your selected destination.
+- Tabs, left to right: Compass, Places, Map, Weather, Settings.
+- Search is a button at the top left of the map; tap it to expand and **Minimize** to tuck it away. The scale bar is vertical on the right edge.
+- While a route or trip is active the map shows only the route panel, the compass and the bottom bar. **Hide** shrinks the panel to one line and **Clear** (or **Stop trip**) sits beside it.
+- The compass on the map (bottom centre) sits on top of the panel and turns the map north-up when tapped. The Compass tab can point at north or at your selected destination.
 - Paste coordinates, plus codes or Google Maps links in the search box, or share them to RainRoute from WhatsApp or Maps. Short links (`maps.app.goo.gl`) need internet once.
 - Check rain before leaving, or Start trip for voice guidance and rain alerts with the screen off.
 - Places live only on your phone. Use **Places > Back up** now and then.
@@ -47,6 +50,7 @@ For later updates, upload a new `RainRoute.zip`. **The repository becomes an exa
 - Rain results are estimates. Radar is coarse (zoom 7, about 1 km per pixel) and only describes the present. The forecast is hourly. Do not rely on it for flood or safety decisions.
 - Radar colour-to-intensity mapping is approximate.
 - Radar checks only use rain for places you reach within 30 minutes.
+- LRT/MRT lines follow real tracks taken from OpenStreetMap when `rail.json` was built by the **Offline data** workflow. A connection whose station can't be matched to track is drawn as a straight line. Run the workflow again and re-import `rail.json` to get track shapes.
 - LRT/MRT times assume a 5 minute wait per boarding and ignore service hours. KTM Komuter is not included.
 - GPS is unreliable underground.
 - Offline search matches names in OpenStreetMap, not full street addresses. Missing places can be saved by hand.
