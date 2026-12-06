@@ -1,0 +1,161 @@
+package com.personal.rainroute
+
+import com.personal.rainroute.core.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CoreTest {
+    private fun found(text: String) = (LinkParser.parse(text) as ParseResult.Found).location
+
+    private fun assertPoint(lat: Double, lon: Double, p: LatLon, tolerance: Double = 0.0002) {
+        assertEquals(lat, p.lat, tolerance)
+        assertEquals(lon, p.lon, tolerance)
+    }
+
+    @Test fun googlePinBeatsCamera() {
+        val r = found("https://www.google.com/maps/place/Mid+Valley/@3.1000,101.6000,17z/data=!3m1!4b1!8m2!3d3.1177!4d101.6774")
+        assertPoint(3.1177, 101.6774, r.point)
+        assertEquals("Mid Valley", r.label)
+        assertEquals(false, r.approximate)
+    }
+
+    @Test fun cameraOnlyIsMarkedApproximate() =
+        assertTrue(found("https://www.google.com/maps/@3.1578,101.7119,15z").approximate)
+
+    @Test fun whatsAppShareWithName() {
+        val r = found("Pavilion KL\nhttps://maps.google.com/?q=3.149000,101.713400")
+        assertPoint(3.149, 101.7134, r.point)
+        assertEquals("Pavilion KL", r.label)
+    }
+
+    @Test fun geoUriPrefersQueryOverZeroOrigin() =
+        assertPoint(5.4164, 100.3327, found("geo:0,0?q=5.4164,100.3327(Penang)").point)
+
+    @Test fun encodedCommaAndPlainText() {
+        assertPoint(1.4927, 103.7414, found("https://www.google.com/maps/search/?api=1&query=1.4927%2C103.7414").point)
+        assertPoint(2.1896, 102.2501, found("2.1896, 102.2501").point)
+    }
+
+    @Test fun degreesMinutesSeconds() =
+        assertPoint(3.1390, 101.6869, found("3°08'20.4\"N 101°41'12.8\"E").point)
+
+    @Test fun shortLinkNeedsNetworkOnlyForGoogle() {
+        assertTrue(LinkParser.parse("https://maps.app.goo.gl/abc123XYZ") is ParseResult.NeedsNetwork)
+        assertEquals(ParseResult.NotFound, LinkParser.parse("https://example.com/abc"))
+        assertEquals(false, LinkParser.isExpandable("https://google.com.evil.example/x"))
+    }
+
+    @Test fun plusCodes() {
+        val full = PlusCode.decode("6PM34MQP+HR", LatLon(0.0, 0.0))!!
+        val short = PlusCode.decode("4MQP+HR", LatLon(3.1, 101.7))
+        assertNotNull(short)
+        assertPoint(full.lat, full.lon, short!!, 1e-6)
+    }
+
+    @Test fun plusCodeReferenceExample() =
+        assertPoint(47.365590, 8.524997, PlusCode.decode("8FVC9G8F+6X", LatLon(0.0, 0.0))!!)
+
+    @Test fun polylineReferenceExample() {
+        val line = Geo.decodePolyline("_p~iF~ps|U_ulLnnqC_mqNvxq`@", 5)
+        assertEquals(3, line.size)
+        assertPoint(43.252, -126.453, line[2])
+    }
+
+    private val line = listOf(LatLon(3.0, 101.0), LatLon(3.0, 101.1), LatLon(3.0, 101.2))
+    private val route = Route(
+        TravelMode.CAR, line,
+        listOf(Maneuver("Start", 0), Maneuver("Turn left", 1), Maneuver("Arrive", 2)),
+        22200.0, 1800.0,
+    )
+
+    @Test fun navigationProgress() {
+        val p = NavTracker.progress(route, LatLon(3.0, 101.05))
+        assertEquals("Turn left", p.nextInstruction)
+        assertEquals(false, p.offRoute)
+        assertTrue(p.metersToNext in 5000.0..6000.0)
+        assertTrue(NavTracker.progress(route, LatLon(3.01, 101.05)).offRoute)
+        assertTrue(NavTracker.progress(route, line.last()).arrived)
+    }
+
+    @Test fun routeRequestAndResponse() {
+        assertTrue(RouteJson.request(line[0], line[2], "motorcycle", true).contains("use_tolls"))
+        assertTrue(!RouteJson.request(line[0], line[2], "bicycle", true).contains("use_tolls"))
+        val json = """{"trip":{"legs":[{"shape":"_izlhA~rlgdF_{geC~ywl@","maneuvers":[{"instruction":"Go","begin_shape_index":0}]}],"summary":{"length":1.5,"time":90}}}"""
+        val r = RouteJson.parse(json, TravelMode.WALK)
+        assertEquals(1500.0, r.distanceMeters, 0.001)
+        assertEquals(2, r.shape.size)
+    }
+
+    @Test fun rainSamplingAndSummary() {
+        val samples = Rain.sample(route, 0.0, 1000)
+        assertEquals(0.0, samples.first().alongMeters, 0.1)
+        assertEquals(2800.0, samples.last().etaEpochSeconds.toDouble(), 2.0)
+        assertTrue(samples.size <= 20)
+        val dry = samples.map { RainSample(it, RainLevel.DRY, null) }
+        assertEquals("No rain expected along the route", Rain.summary(dry, 1000))
+        val wet = dry.mapIndexed { i, s -> if (i == 2) s.copy(radarNow = RainLevel.HEAVY) else s }
+        assertTrue(Rain.summary(wet, 1000).startsWith("Heavy rain in about"))
+        assertTrue(Rain.summary(wet, 1000).contains("on radar now"))
+    }
+
+    @Test fun radarIgnoredForFarArrival() {
+        val s = RainSample(RoutePoint(line[0], 0.0, 10_000), RainLevel.HEAVY, null)
+        assertEquals(RainLevel.DRY, s.level(0))
+    }
+
+    @Test fun forecastParsingHandlesOneOrMany() {
+        val one = """{"hourly":{"time":[3600,7200],"precipitation":[0.0,8.0],"precipitation_probability":[0,90],"weather_code":[0,95]}}"""
+        assertEquals(1, Rain.parseForecast(one).size)
+        val two = Rain.parseForecast("[$one,$one]")
+        assertEquals(2, two.size)
+        assertEquals(RainLevel.HEAVY, Rain.forecastLevel(Rain.hourFor(two[0], 4000)!!))
+        assertNull(Rain.hourFor(two[0], 99_999))
+    }
+
+    @Test fun radarColours() {
+        assertEquals(RainLevel.DRY, Rain.radarLevel(0))
+        assertEquals(RainLevel.LIGHT, Rain.radarLevel(0xFF88DDEE.toInt()))
+        assertEquals(RainLevel.MODERATE, Rain.radarLevel(0xFF0077AA.toInt()))
+        assertEquals(RainLevel.HEAVY, Rain.radarLevel(0xFFFF4400.toInt()))
+    }
+
+    @Test fun warningsFilteredByValidityAndPeninsula() {
+        val json = """[
+          {"warning_issue":{"title_en":"Thunderstorm"},"valid_to":"2030-01-01T00:00:00","heading_en":"Thunderstorms Warning","text_en":"Selangor and Penang"},
+          {"warning_issue":{"title_en":"Old"},"valid_to":"2000-01-01T00:00:00","heading_en":"Old","text_en":"Johor"},
+          {"warning_issue":{"title_en":"Sea"},"valid_to":null,"heading_en":"Rough Seas","text_en":"Waters off Sabah"}]"""
+        val w = MetMalaysia.parseWarnings(json, 1_800_000_000)
+        assertEquals(1, w.size)
+        assertEquals(listOf("Pulau Pinang", "Selangor"), w[0].states)
+    }
+
+    @Test fun forecastTranslation() {
+        assertEquals("Isolated thunderstorms (inland)", MetMalaysia.english("Ribut petir di satu dua tempat di kawasan pedalaman"))
+        assertEquals("No rain", MetMalaysia.english("Tiada hujan"))
+        assertEquals("Rain", MetMalaysia.english("Hujan"))
+    }
+
+    @Test fun railPathWithTransfer() {
+        val net = RailNetwork.parse(
+            """{"stations":[
+              {"id":"a","name":"A","lat":3.00,"lon":101.00},{"id":"b","name":"B","lat":3.00,"lon":101.02},
+              {"id":"c","name":"C","lat":3.0005,"lon":101.02},{"id":"d","name":"D","lat":3.02,"lon":101.02}],
+             "edges":[{"from":"a","to":"b","seconds":120,"line":"Red"},{"from":"c","to":"d","seconds":120,"line":"Blue"}]}""",
+        )
+        val path = net.path("a", "d")!!
+        assertEquals(listOf("Red", "Blue"), path.rides.map { it.line })
+        assertEquals("A", path.board.name)
+        assertEquals("D", path.alight.name)
+        assertTrue(path.seconds > 840)
+        assertNull(net.path("d", "a"))
+    }
+
+    @Test fun placesRoundTripAndSearch() {
+        val list = listOf(Place("1", "Mid Valley", "Mall", LatLon(3.1177, 101.6774)), Place("2", "Home", "Home", LatLon(3.0, 101.0)))
+        assertEquals(list, Places.decode(Places.encode(list)))
+        assertEquals("1", Places.search(list, "mall", null).single().id)
+    }
+}

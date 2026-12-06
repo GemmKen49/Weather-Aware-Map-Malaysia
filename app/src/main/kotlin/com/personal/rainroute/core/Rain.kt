@@ -1,0 +1,121 @@
+package com.personal.rainroute.core
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+import kotlin.math.ceil
+import kotlin.math.roundToInt
+
+enum class RainLevel { DRY, LIGHT, MODERATE, HEAVY }
+
+data class RoutePoint(val point: LatLon, val alongMeters: Double, val etaEpochSeconds: Long)
+
+data class HourForecast(val time: Long, val millimeters: Double, val probability: Int, val code: Int)
+
+data class RainSample(
+    val at: RoutePoint,
+    val radarNow: RainLevel?,
+    val forecast: HourForecast?,
+) {
+    val forecastLevel: RainLevel get() = forecast?.let { Rain.forecastLevel(it) } ?: RainLevel.DRY
+
+    /** Radar shows the present, so it only counts for places reached soon. */
+    fun level(nowEpochSeconds: Long): RainLevel {
+        val soon = at.etaEpochSeconds - nowEpochSeconds <= Rain.RADAR_HORIZON_S
+        val radar = if (soon) radarNow ?: RainLevel.DRY else RainLevel.DRY
+        return maxOf(radar, forecastLevel)
+    }
+}
+
+object Rain {
+    const val RADAR_HORIZON_S = 30 * 60L
+
+    /** Points spread along the part of the route still ahead, each with its expected arrival time. */
+    fun sample(
+        route: Route,
+        fromMeters: Double,
+        nowEpochSeconds: Long,
+        spacingMeters: Double = 4000.0,
+        maxPoints: Int = 20,
+    ): List<RoutePoint> {
+        val total = route.cumulative.last()
+        val start = fromMeters.coerceIn(0.0, total)
+        val remaining = total - start
+        val steps = if (remaining <= 0) 0 else ceil(remaining / spacingMeters).toInt().coerceIn(1, maxPoints - 1)
+        val speed = if (route.durationSeconds > 0 && total > 0) total / route.durationSeconds else 8.0
+        return (0..steps).map { i ->
+            val along = if (steps == 0) start else start + remaining * i / steps
+            RoutePoint(
+                Geo.pointAt(route.shape, route.cumulative, along),
+                along,
+                nowEpochSeconds + ((along - start) / speed).toLong(),
+            )
+        }
+    }
+
+    fun forecastUrl(points: List<LatLon>): String {
+        fun join(values: List<Double>) = values.joinToString(",") { String.format(Locale.US, "%.3f", it) }
+        return "https://api.open-meteo.com/v1/forecast?latitude=${join(points.map { it.lat })}" +
+            "&longitude=${join(points.map { it.lon })}" +
+            "&hourly=precipitation,precipitation_probability,weather_code&timeformat=unixtime&forecast_days=2"
+    }
+
+    /** One list of hours per requested point. A single point returns an object, several an array. */
+    fun parseForecast(json: String): List<List<HourForecast>> {
+        val trimmed = json.trim()
+        val array = if (trimmed.startsWith("[")) JSONArray(trimmed) else JSONArray().put(JSONObject(trimmed))
+        return (0 until array.length()).map { i ->
+            val hourly = array.getJSONObject(i).getJSONObject("hourly")
+            val time = hourly.getJSONArray("time")
+            val mm = hourly.getJSONArray("precipitation")
+            val probability = hourly.getJSONArray("precipitation_probability")
+            val code = hourly.getJSONArray("weather_code")
+            (0 until time.length()).map { j ->
+                HourForecast(time.getLong(j), mm.optDouble(j, 0.0), probability.optInt(j, 0), code.optInt(j, 0))
+            }
+        }
+    }
+
+    /** Open-Meteo precipitation is the total for the hour ending at the timestamp. */
+    fun hourFor(hours: List<HourForecast>, eta: Long): HourForecast? =
+        hours.firstOrNull { it.time >= eta && it.time - eta <= 3600 }
+
+    fun forecastLevel(h: HourForecast): RainLevel = when {
+        h.millimeters >= 7.5 || h.code in listOf(95, 96, 99) && h.millimeters >= 1.0 -> RainLevel.HEAVY
+        h.millimeters >= 2.5 -> RainLevel.MODERATE
+        h.millimeters >= 0.2 && h.probability >= 40 -> RainLevel.LIGHT
+        else -> RainLevel.DRY
+    }
+
+    /** Approximate intensity from a RainViewer "Universal Blue" pixel (ARGB). */
+    fun radarLevel(argb: Int): RainLevel {
+        val a = argb ushr 24
+        val r = (argb shr 16) and 0xff
+        val g = (argb shr 8) and 0xff
+        val b = argb and 0xff
+        return when {
+            a < 100 -> RainLevel.DRY
+            r > 150 && b < 120 -> RainLevel.HEAVY // yellow, orange and red cores
+            r > 150 && g < 120 -> RainLevel.HEAVY // magenta cores
+            b > r && g < 140 -> RainLevel.MODERATE // darker blues
+            b > r -> RainLevel.LIGHT
+            else -> RainLevel.DRY // grey or beige: very weak echoes
+        }
+    }
+
+    fun summary(samples: List<RainSample>, nowEpochSeconds: Long): String {
+        if (samples.isEmpty()) return "No rain data"
+        val start = samples.first().at.alongMeters
+        val wet = samples.firstOrNull { it.level(nowEpochSeconds) != RainLevel.DRY }
+            ?: return "No rain expected along the route"
+        val worst = samples.maxOf { it.level(nowEpochSeconds) }
+        val km = ((wet.at.alongMeters - start) / 1000).roundToInt()
+        val minutes = ((wet.at.etaEpochSeconds - nowEpochSeconds) / 60).coerceAtLeast(0)
+        val seen = wet.at.etaEpochSeconds - nowEpochSeconds <= RADAR_HORIZON_S &&
+            (wet.radarNow ?: RainLevel.DRY) != RainLevel.DRY
+        val source = if (seen) "on radar now" else "forecast"
+        val where = if (km <= 0) "where you are" else "in about $km km ($minutes min)"
+        return "${wet.level(nowEpochSeconds).name.lowercase().replaceFirstChar { it.uppercase() }} rain $where, $source." +
+            if (worst > wet.level(nowEpochSeconds)) " Up to ${worst.name.lowercase()} further on." else ""
+    }
+}

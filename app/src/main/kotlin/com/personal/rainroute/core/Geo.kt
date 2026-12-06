@@ -1,0 +1,119 @@
+package com.personal.rainroute.core
+
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.ln
+import kotlin.math.min
+import kotlin.math.PI
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.math.tan
+
+data class LatLon(val lat: Double, val lon: Double) {
+    val isValid: Boolean get() = lat in -90.0..90.0 && lon in -180.0..180.0
+}
+
+data class TilePixel(val x: Int, val y: Int, val px: Int, val py: Int)
+
+data class Projection(val segment: Int, val alongMeters: Double, val offMeters: Double)
+
+object Geo {
+    private const val EARTH_M = 6_371_000.0
+
+    /** Rough bounding box of Peninsular Malaysia, matching the offline data workflow. */
+    fun inPeninsula(p: LatLon) = p.lat in 1.15..6.8 && p.lon in 99.5..104.6
+
+    fun distance(a: LatLon, b: LatLon): Double {
+        val dLat = Math.toRadians(b.lat - a.lat)
+        val dLon = Math.toRadians(b.lon - a.lon)
+        val h = sin(dLat / 2).pow(2) +
+            cos(Math.toRadians(a.lat)) * cos(Math.toRadians(b.lat)) * sin(dLon / 2).pow(2)
+        return 2 * EARTH_M * asin(min(1.0, sqrt(h)))
+    }
+
+    fun cumulative(line: List<LatLon>): DoubleArray {
+        val out = DoubleArray(line.size)
+        for (i in 1 until line.size) out[i] = out[i - 1] + distance(line[i - 1], line[i])
+        return out
+    }
+
+    /** Valhalla encodes shapes as polylines with six decimal places. */
+    fun decodePolyline(encoded: String, precision: Int = 6): List<LatLon> {
+        val factor = 10.0.pow(precision)
+        val out = ArrayList<LatLon>()
+        var index = 0
+        var lat = 0L
+        var lon = 0L
+        fun next(): Long {
+            var shift = 0
+            var result = 0L
+            while (true) {
+                require(index < encoded.length) { "Truncated polyline" }
+                val b = encoded[index++].code - 63
+                result = result or ((b and 0x1f).toLong() shl shift)
+                shift += 5
+                if (b < 0x20) break
+            }
+            return if (result and 1L != 0L) (result shr 1).inv() else result shr 1
+        }
+        while (index < encoded.length) {
+            lat += next()
+            lon += next()
+            out.add(LatLon(lat / factor, lon / factor))
+        }
+        return out
+    }
+
+    /** Nearest point on [line] to [p], using a local flat-earth approximation per segment. */
+    fun project(p: LatLon, line: List<LatLon>, cumulative: DoubleArray): Projection {
+        require(line.isNotEmpty())
+        if (line.size == 1) return Projection(0, 0.0, distance(p, line[0]))
+        val mPerLat = 111_320.0
+        val mPerLon = mPerLat * cos(Math.toRadians(p.lat))
+        var best = Projection(0, 0.0, Double.MAX_VALUE)
+        for (i in 0 until line.size - 1) {
+            val ax = (line[i].lon - p.lon) * mPerLon
+            val ay = (line[i].lat - p.lat) * mPerLat
+            val dx = (line[i + 1].lon - line[i].lon) * mPerLon
+            val dy = (line[i + 1].lat - line[i].lat) * mPerLat
+            val len2 = dx * dx + dy * dy
+            val t = if (len2 == 0.0) 0.0 else (-(ax * dx + ay * dy) / len2).coerceIn(0.0, 1.0)
+            val off = hypot(ax + t * dx, ay + t * dy)
+            if (off < best.offMeters) {
+                best = Projection(i, cumulative[i] + t * (cumulative[i + 1] - cumulative[i]), off)
+            }
+        }
+        return best
+    }
+
+    fun pointAt(line: List<LatLon>, cumulative: DoubleArray, meters: Double): LatLon {
+        if (meters <= 0) return line.first()
+        for (i in 1 until line.size) {
+            if (cumulative[i] >= meters) {
+                val span = cumulative[i] - cumulative[i - 1]
+                val t = if (span == 0.0) 0.0 else (meters - cumulative[i - 1]) / span
+                val a = line[i - 1]
+                val b = line[i]
+                return LatLon(a.lat + (b.lat - a.lat) * t, a.lon + (b.lon - a.lon) * t)
+            }
+        }
+        return line.last()
+    }
+
+    fun tilePixel(p: LatLon, zoom: Int, tileSize: Int = 256): TilePixel {
+        val n = 2.0.pow(zoom)
+        val x = (p.lon + 180.0) / 360.0 * n
+        val rad = p.lat * PI / 180.0
+        val y = (1.0 - ln(tan(rad) + 1.0 / cos(rad)) / PI) / 2.0 * n
+        val tx = floor(x).toInt()
+        val ty = floor(y).toInt()
+        return TilePixel(
+            tx, ty,
+            ((x - tx) * tileSize).toInt().coerceIn(0, tileSize - 1),
+            ((y - ty) * tileSize).toInt().coerceIn(0, tileSize - 1),
+        )
+    }
+}

@@ -1,0 +1,28 @@
+name: Create signing key (run once)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  key:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create key
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          set -euo pipefail
+          [ "$PRIVATE" = "true" ] || { echo "::error::Make the repository private first."; exit 1; }
+          [ "${#SIGNING_PASSWORD}" -ge 12 ] || { echo "::error::Add a SIGNING_PASSWORD secret of 12 or more characters first."; exit 1; }
+          keytool -genkeypair -keystore rainroute.jks -alias rainroute -keyalg RSA -keysize 3072 -validity 10000 \
+            -dname "CN=RainRoute" -storepass:env SIGNING_PASSWORD -keypass:env SIGNING_PASSWORD
+          base64 -w0 rainroute.jks > KEYSTORE_BASE64.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signing-key
+          path: KEYSTORE_BASE64.txt
+          retention-days: 1
