@@ -18,7 +18,9 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.personal.rainroute.App
 import com.personal.rainroute.R
+import com.personal.rainroute.core.Geo
 import com.personal.rainroute.core.LatLon
+import com.personal.rainroute.core.MetMalaysia
 import com.personal.rainroute.core.NavTracker
 import com.personal.rainroute.core.RainLevel
 import com.personal.rainroute.core.TravelMode
@@ -50,6 +52,7 @@ class TripService : Service() {
     private var announced: String? = null
     private var alertedLevel = RainLevel.DRY
     private var alertedAt = 0L
+    private val alertedWarnings = HashSet<String>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -95,7 +98,10 @@ class TripService : Service() {
         val route = state.route ?: return
         val position = LatLon(location.latitude, location.longitude)
         val progress = NavTracker.progress(route, position, if (location.hasAccuracy()) location.accuracy else 0f)
-        Trip.state.update { it.copy(position = position, progress = progress) }
+        // A stop counts as reached once you are within 60 m of it.
+        val stopsLeft = state.stops.filter { Geo.distance(position, it) > 60 }
+        Trip.state.update { it.copy(position = position, progress = progress, stops = stopsLeft) }
+        if (stopsLeft.size < state.stops.size) say("Stop reached")
 
         if (progress.arrived) {
             say("You have arrived")
@@ -112,7 +118,7 @@ class TripService : Service() {
         }
 
         // Rail positions drift underground, so rail trips are never rerouted.
-        offRouteFixes = if (progress.offRoute && route.mode != TravelMode.RAIL) offRouteFixes + 1 else 0
+        offRouteFixes = if (progress.offRoute && !route.rail) offRouteFixes + 1 else 0
         val nowMs = System.currentTimeMillis()
         if (offRouteFixes >= 4 && nowMs - lastReroute > 30_000 && rerouteJob?.isActive != true) {
             lastReroute = nowMs
@@ -126,7 +132,7 @@ class TripService : Service() {
         val mode = state.route?.mode ?: return
         rerouteJob = scope.launch {
             try {
-                val route = app.planner.plan(from, destination, mode, app.settings.load().avoidTolls)
+                val route = app.planner.plan(from, destination, mode, app.settings.load().avoidTolls, state.stops)
                 Trip.state.update { it.copy(route = route, rain = null, message = "Rerouted") }
                 say("Route updated")
             } catch (e: CancellationException) {
@@ -155,6 +161,7 @@ class TripService : Service() {
                     val rain = app.weather.routeRain(route, state.progress.alongMeters)
                     Trip.state.update { it.copy(rain = rain) }
                     maybeAlert(route.mode, rain.samples.maxOfOrNull { it.level(rain.checkedAt) } ?: RainLevel.DRY, rain.summary)
+                    checkWarnings(settings.states)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -165,9 +172,28 @@ class TripService : Service() {
         }
     }
 
+    /** Announces each official MET Malaysia warning for the user's chosen states once. */
+    private suspend fun checkWarnings(states: Set<String>) {
+        val active = try {
+            app.weather.warnings().value
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return
+        }
+        MetMalaysia.relevant(active, states).filter { alertedWarnings.add(it.key) }.forEach { w ->
+            getSystemService(NotificationManager::class.java).notify(
+                WARNING_ID + (w.key.hashCode() and 0xFFFF),
+                builder(RAIN, "MET Malaysia warning", "${w.title}: ${w.states.joinToString(", ")}")
+                    .setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).build(),
+            )
+            say("Weather warning. ${w.title}")
+        }
+    }
+
     private fun maybeAlert(mode: TravelMode, level: RainLevel, summary: String) {
         // Riders and walkers get wet, so they hear about light rain too.
-        val threshold = if (mode == TravelMode.CAR || mode == TravelMode.RAIL) RainLevel.MODERATE else RainLevel.LIGHT
+        val threshold = if (mode == TravelMode.CAR) RainLevel.MODERATE else RainLevel.LIGHT
         if (level < threshold) {
             if (level == RainLevel.DRY) alertedLevel = RainLevel.DRY
             return
@@ -225,6 +251,7 @@ class TripService : Service() {
         private const val RAIN = "rain"
         private const val TRIP_ID = 1
         private const val RAIN_ID = 2
+        private const val WARNING_ID = 100
         private const val STOP = "com.personal.rainroute.STOP"
 
         fun start(context: Context) =

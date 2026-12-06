@@ -15,6 +15,7 @@ import java.io.File
 data class AppSettings(
     val mode: TravelMode = TravelMode.MOTORCYCLE,
     val avoidTolls: Boolean = false,
+    val useRail: Boolean = false,
     val rainAlerts: Boolean = true,
     val checkMinutes: Int = 10,
     val voice: Boolean = true,
@@ -30,6 +31,7 @@ class SettingsStore(context: Context) {
         return AppSettings(
             mode = TravelMode.entries.firstOrNull { it.name == prefs.getString("mode", null) } ?: d.mode,
             avoidTolls = prefs.getBoolean("avoidTolls", d.avoidTolls),
+            useRail = prefs.getBoolean("useRail", d.useRail),
             rainAlerts = prefs.getBoolean("rainAlerts", d.rainAlerts),
             checkMinutes = prefs.getInt("checkMinutes", d.checkMinutes),
             voice = prefs.getBoolean("voice", d.voice),
@@ -42,6 +44,7 @@ class SettingsStore(context: Context) {
         prefs.edit()
             .putString("mode", s.mode.name)
             .putBoolean("avoidTolls", s.avoidTolls)
+            .putBoolean("useRail", s.useRail)
             .putBoolean("rainAlerts", s.rainAlerts)
             .putInt("checkMinutes", s.checkMinutes)
             .putBoolean("voice", s.voice)
@@ -50,6 +53,9 @@ class SettingsStore(context: Context) {
             .apply()
     }
 }
+
+/** A place the user chose to show weather for, instead of following GPS. */
+data class WeatherSpot(val name: String?, val point: LatLon, val placeId: String?)
 
 data class CameraMemory(val point: LatLon, val zoom: Double, val bearing: Double = 0.0)
 
@@ -82,8 +88,24 @@ class MapMemory(context: Context) {
         prefs.edit().putString("meLat", p.lat.toString()).putString("meLon", p.lon.toString()).apply()
     }
 
-    /** Where weather should be shown when there is no live GPS fix. */
-    fun weatherPoint(): LatLon = lastPosition() ?: camera()?.point ?: LatLon(3.139, 101.6869)
+    fun weatherSpot(): WeatherSpot? {
+        val point = point("weather") ?: return null
+        return WeatherSpot(prefs.getString("weatherName", null), point, prefs.getString("weatherPlace", null))
+    }
+
+    fun saveWeatherSpot(spot: WeatherSpot?) {
+        val e = prefs.edit()
+        if (spot == null) {
+            e.remove("weatherLat").remove("weatherLon").remove("weatherName").remove("weatherPlace")
+        } else {
+            e.putString("weatherLat", spot.point.lat.toString()).putString("weatherLon", spot.point.lon.toString())
+                .putString("weatherName", spot.name).putString("weatherPlace", spot.placeId)
+        }
+        e.apply()
+    }
+
+    /** Where weather should be shown: the chosen spot, else the last GPS fix. */
+    fun weatherPoint(): LatLon = weatherSpot()?.point ?: lastPosition() ?: camera()?.point ?: LatLon(3.139, 101.6869)
 }
 
 private fun File.replaceWith(temp: File) {

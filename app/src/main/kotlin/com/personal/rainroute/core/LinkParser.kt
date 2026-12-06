@@ -20,6 +20,8 @@ object LinkParser {
     private val GEO = Regex("geo:$NUM,$NUM", RegexOption.IGNORE_CASE)
     private val PARAM = Regex("[?&](?:q|query|ll|destination|daddr|center)=(?:loc:)?$NUM,\\s*$NUM")
     private val PATH = Regex("/(?:search|place|dir)/$DEC,\\s*\\+?$DEC")
+    private val OSM_MARK = Regex("[?&]mlat=$DEC&mlon=$DEC")
+    private val OSM_VIEW = Regex("#map=\\d+/$DEC/$DEC")
     private val VIEW = Regex("/@$DEC,$DEC")
     private val PLAIN = Regex("(?<![\\d.])$DEC\\s*[,;]\\s*$DEC(?![\\d.])")
     private val DMS = Regex(
@@ -49,8 +51,10 @@ object LinkParser {
         found(match(PARAM))?.let { return it }
         found(match(GEO))?.let { return it }
         found(match(PATH))?.let { return it }
+        found(match(OSM_MARK))?.let { return it }
         DMS.find(text)?.let { m -> found(dms(m.groupValues))?.let { return it } }
         found(match(VIEW), approximate = true)?.let { return it }
+        found(match(OSM_VIEW), approximate = true)?.let { return it }
         if (!URL.containsMatchIn(text)) found(match(PLAIN))?.let { return it }
         PlusCode.find(text)?.let { code -> found(PlusCode.decode(code, reference))?.let { return it } }
 

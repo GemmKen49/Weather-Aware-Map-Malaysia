@@ -25,47 +25,70 @@ class RoutePlanner(private val context: Context, private val files: OfflineFiles
         engine = null
     }
 
-    suspend fun plan(from: LatLon, to: LatLon, mode: TravelMode, avoidTolls: Boolean): Route {
-        require(Geo.inPeninsula(from) && Geo.inPeninsula(to)) { "Both ends must be in Peninsular Malaysia" }
+    /**
+     * [useRail] drives (or cycles, or walks) to the nearest station, rides the LRT/MRT,
+     * then walks to the destination. Stops are only supported for road routes.
+     */
+    suspend fun plan(
+        from: LatLon,
+        to: LatLon,
+        mode: TravelMode,
+        avoidTolls: Boolean,
+        stops: List<LatLon> = emptyList(),
+        useRail: Boolean = false,
+    ): Route {
+        val points = listOf(from) + stops + to
+        require(points.all { Geo.inPeninsula(it) }) { "Every point must be in Peninsular Malaysia" }
+        require(!(useRail && stops.isNotEmpty())) { "Stops can't be combined with LRT/MRT. Remove the stops or turn LRT/MRT off." }
         return withContext(Dispatchers.Default) {
-            lock.withLock {
-                val costing = mode.costing
-                if (costing != null) road(from, to, mode, costing, avoidTolls) else rail(from, to)
-            }
+            lock.withLock { if (useRail) rail(from, to, mode, avoidTolls) else road(points, mode, avoidTolls) }
         }
     }
 
-    private fun road(from: LatLon, to: LatLon, mode: TravelMode, costing: String, avoidTolls: Boolean): Route {
+    private fun road(points: List<LatLon>, mode: TravelMode, avoidTolls: Boolean): Route {
         check(files.has(OfflineKind.ROUTING)) { "Import the offline routing file in Settings first" }
         val valhalla = engine ?: Valhalla(
             context,
             ValhallaConfigBuilder().withTileExtract(files.file(OfflineKind.ROUTING).absolutePath).build(),
         ).also { engine = it }
-        return RouteJson.parse(valhalla.routeRaw(RouteJson.request(from, to, costing, avoidTolls)), mode)
+        return RouteJson.parse(valhalla.routeRaw(RouteJson.request(points, mode.costing, avoidTolls)), mode)
     }
 
-    private fun rail(from: LatLon, to: LatLon): Route {
+    private fun rail(from: LatLon, to: LatLon, mode: TravelMode, avoidTolls: Boolean): Route {
         val network = checkNotNull(files.rail()) { "Import rail.json in Settings first" }
-        val best = network.nearest(from).flatMap { a ->
-            network.nearest(to).mapNotNull { b ->
+        val driving = mode != TravelMode.WALK
+        val speed = when (mode) { // rough metres per second, only used to pick between stations
+            TravelMode.CAR, TravelMode.MOTORCYCLE -> 9.0
+            TravelMode.BICYCLE -> 4.0
+            TravelMode.WALK -> 1.2
+        }
+        val starts = network.nearest(from, 3, if (driving) 25_000.0 else 4_000.0)
+        val ends = network.nearest(to, 3, 4_000.0)
+        val best = starts.flatMap { a ->
+            ends.mapNotNull { b ->
                 network.path(a.id, b.id)?.let { path ->
-                    val walking = (Geo.distance(from, a.point) + Geo.distance(b.point, to)) * 1.3 / 1.2
-                    path to path.seconds + walking
+                    val access = Geo.distance(from, path.board.point) * 1.4 / speed
+                    val last = Geo.distance(path.alight.point, to) * 1.3 / 1.2
+                    path to access + path.seconds + last
                 }
             }
         }.minByOrNull { it.second }?.first
-        checkNotNull(best) { "No LRT/MRT trip found with stations within 4 km of both ends" }
-        return join(walk(from, best.board.point), best, walk(best.alight.point, to))
+        checkNotNull(best) {
+            val reach = if (driving) "25 km of the start" else "4 km of the start"
+            "No LRT/MRT trip found with stations within $reach and 4 km of the destination"
+        }
+        val access = if (driving) road(listOf(from, best.board.point), mode, avoidTolls) else walk(from, best.board.point)
+        return join(access, best, walk(best.alight.point, to), mode)
     }
 
     /** Street walking when routing data allows, otherwise a straight line that says so. */
     private fun walk(from: LatLon, to: LatLon): Route =
-        runCatching { road(from, to, TravelMode.WALK, "pedestrian", false) }.getOrElse {
+        runCatching { road(listOf(from, to), TravelMode.WALK, false) }.getOrElse {
             val d = Geo.distance(from, to)
             Route(TravelMode.WALK, listOf(from, to), listOf(Maneuver("Walk (straight-line estimate)", 0)), d, d * 1.3 / 1.2)
         }
 
-    private fun join(first: Route, path: RailPath, last: Route): Route {
+    private fun join(first: Route, path: RailPath, last: Route, mode: TravelMode): Route {
         val shape = ArrayList(first.shape)
         val maneuvers = ArrayList(first.maneuvers.dropLast(if (first.maneuvers.size > 1) 1 else 0))
         path.rides.forEach { ride ->
@@ -82,6 +105,6 @@ class RoutePlanner(private val context: Context, private val files: OfflineFiles
         shape.addAll(last.shape)
         maneuvers.addAll(last.maneuvers.map { it.copy(beginIndex = it.beginIndex + offset) })
         val length = Geo.cumulative(shape).last()
-        return Route(TravelMode.RAIL, shape, maneuvers, length, first.durationSeconds + path.seconds + last.durationSeconds)
+        return Route(mode, shape, maneuvers, length, first.durationSeconds + path.seconds + last.durationSeconds, rail = true)
     }
 }

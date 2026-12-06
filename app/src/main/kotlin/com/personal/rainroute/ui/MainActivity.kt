@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -104,6 +105,10 @@ private fun Root(vm: AppViewModel) {
     }
 
     LaunchedEffect(vm.position) { vm.rememberPosition() }
+    BackHandler(enabled = vm.picking != null) { vm.cancelPick() }
+    if (vm.panel) RoutePanel(vm)
+    vm.quick?.let { QuickPickDialog(vm, it) }
+    vm.shareFor?.let { ShareDialog(vm, it) }
 
     Scaffold(
         bottomBar = {

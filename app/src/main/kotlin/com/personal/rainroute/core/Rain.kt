@@ -27,6 +27,8 @@ data class RainSample(
     }
 }
 
+data class RouteSegment(val shape: List<LatLon>, val level: RainLevel)
+
 object Rain {
     const val RADAR_HORIZON_S = 30 * 60L
 
@@ -51,6 +53,26 @@ object Rain {
                 nowEpochSeconds + ((along - start) / speed).toLong(),
             )
         }
+    }
+
+    /** Splits the route at the sample points so each piece can be coloured by its rain level. */
+    fun colourSegments(route: Route, samples: List<RainSample>, nowEpochSeconds: Long): List<RouteSegment> {
+        val cumulative = route.cumulative
+        val sorted = samples.sortedBy { it.at.alongMeters }
+        if (sorted.isEmpty()) return listOf(RouteSegment(route.shape, RainLevel.DRY))
+        val out = ArrayList<RouteSegment>()
+        fun add(from: Double, to: Double, level: RainLevel) {
+            if (to - from > 1.0) out.add(RouteSegment(Geo.slice(route.shape, cumulative, from, to), level))
+        }
+        add(0.0, sorted.first().at.alongMeters, RainLevel.DRY)
+        for (i in 0 until sorted.size - 1) {
+            add(
+                sorted[i].at.alongMeters, sorted[i + 1].at.alongMeters,
+                maxOf(sorted[i].level(nowEpochSeconds), sorted[i + 1].level(nowEpochSeconds)),
+            )
+        }
+        add(sorted.last().at.alongMeters, cumulative.last(), RainLevel.DRY)
+        return out
     }
 
     fun forecastUrl(points: List<LatLon>): String {

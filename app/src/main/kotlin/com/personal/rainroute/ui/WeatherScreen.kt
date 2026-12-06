@@ -16,10 +16,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,7 +36,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.personal.rainroute.core.LinkParser
 import com.personal.rainroute.core.MetMalaysia
+import com.personal.rainroute.core.ParseResult
 import com.personal.rainroute.core.Overview
 import com.personal.rainroute.core.Warning
 import com.personal.rainroute.core.WeatherText
@@ -120,12 +125,38 @@ private fun WarningCard(warning: Warning) {
 }
 
 @Composable
+private fun WeatherLocationDialog(vm: AppViewModel, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val parsed = (LinkParser.parse(text) as? ParseResult.Found)?.location?.point
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Weather location") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { vm.quick = Pick.WEATHER; onDismiss() }) { Text("Quick set: saved places") }
+                OutlinedButton(onClick = { vm.startPick(Pick.WEATHER); onDismiss() }) { Text("Set on the map") }
+                OutlinedTextField(text, { text = it }, label = { Text("Coordinates, e.g. 3.139, 101.687") }, maxLines = 2)
+                Button(
+                    enabled = parsed != null,
+                    onClick = { parsed?.let { vm.setWeatherSpot(it, null, null) }; onDismiss() },
+                ) { Text("Use these coordinates") }
+                if (vm.weatherSpot != null) {
+                    TextButton(onClick = { vm.setWeatherSpot(null, null, null); onDismiss() }) { Text("Use my location (GPS)") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+@Composable
 fun WeatherScreen(vm: AppViewModel) {
     // Reload once when the first GPS fix arrives. Fresh saved data is reused.
     LaunchedEffect(vm.position != null) { vm.loadWeather() }
     val mine = vm.settings.states
     var choosing by remember { mutableStateOf(false) }
     var showState by remember { mutableStateOf(false) }
+    var locating by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
@@ -140,6 +171,18 @@ fun WeatherScreen(vm: AppViewModel) {
                 }
             }
             TextButton(onClick = { vm.loadWeather(force = true) }) { Text("Refresh") }
+        }
+        Section {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Weather location", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        vm.weatherSpot?.let { "${it.name ?: "Map pin"} · %.4f, %.4f".format(it.point.lat, it.point.lon) } ?: "My location (GPS)",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                TextButton(onClick = { locating = true }) { Text("Change") }
+            }
         }
         vm.weatherError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
@@ -184,6 +227,8 @@ fun WeatherScreen(vm: AppViewModel) {
             style = MaterialTheme.typography.labelSmall,
         )
     }
+
+    if (locating) WeatherLocationDialog(vm) { locating = false }
 
     if (choosing) {
         AlertDialog(

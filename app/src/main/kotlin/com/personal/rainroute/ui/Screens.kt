@@ -107,7 +107,7 @@ fun PlacesScreen(vm: AppViewModel) {
                         Text(place.category + away)
                         if (place.note.isNotEmpty()) Text(place.note, style = MaterialTheme.typography.bodySmall)
                         Row {
-                            TextButton(onClick = { vm.select(Target(place.name, place.point)) }) { Text("Go") }
+                            TextButton(onClick = { vm.select(place.asTarget()) }) { Text("Go") }
                             TextButton(onClick = { editing = place }) { Text("Edit") }
                             TextButton(onClick = { deleting = place }) { Text("Delete") }
                         }

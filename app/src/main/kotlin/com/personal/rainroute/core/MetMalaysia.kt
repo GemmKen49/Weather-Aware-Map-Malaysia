@@ -6,6 +6,9 @@ import java.time.ZoneOffset
 
 data class Warning(val title: String, val text: String, val validFrom: Long?, val validTo: Long?) {
     val states: List<String> get() = MetMalaysia.statesIn("$title $text")
+
+    /** Stable identity, so a warning is announced only once. */
+    val key: String get() = "$title|${validTo ?: 0}|${text.hashCode()}"
 }
 
 data class DayForecast(
@@ -32,6 +35,9 @@ object MetMalaysia {
     fun statesIn(text: String): List<String> = PENINSULA_STATES.filter { state ->
         (listOf(state) + ALIASES[state].orEmpty()).any { text.contains(it, ignoreCase = true) }
     }
+
+    fun relevant(warnings: List<Warning>, states: Set<String>): List<Warning> =
+        warnings.filter { w -> w.states.any { it in states } }
 
     fun parseTime(value: String): Long? =
         runCatching { LocalDateTime.parse(value.take(19)).toEpochSecond(MALAYSIA) }.getOrNull()

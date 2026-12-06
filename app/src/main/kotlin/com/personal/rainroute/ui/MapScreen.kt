@@ -1,5 +1,7 @@
 package com.personal.rainroute.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -8,13 +10,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -28,6 +32,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,7 +41,6 @@ import com.personal.rainroute.core.Geo
 import com.personal.rainroute.core.LatLon
 import com.personal.rainroute.core.PlaceSearch
 import com.personal.rainroute.core.Places
-import com.personal.rainroute.core.TravelMode
 import com.personal.rainroute.data.OfflineKind
 import com.personal.rainroute.data.RouteRain
 import com.personal.rainroute.trip.Trip
@@ -54,6 +59,7 @@ private fun RainReport(rain: RouteRain) {
         (listOf("Checked ${clock(rain.checkedAt)}") + rain.problems).joinToString(" · "),
         style = MaterialTheme.typography.bodySmall,
     )
+    Text("Route colour: yellow light rain, orange moderate, red heavy", style = MaterialTheme.typography.labelSmall)
 }
 
 @Composable
@@ -65,23 +71,97 @@ private fun SearchRow(name: String, detail: String, point: LatLon, me: LatLon?, 
     }
 }
 
+/** Bottom-left distance ruler, like Organic Maps. */
+@Composable
+private fun ScaleBar(zoom: Double, lat: Double) {
+    val perDp = Geo.metersPerDp(lat, zoom)
+    if (perDp.isNaN() || perDp <= 0.0) return
+    val meters = Geo.scaleStep(110.0 * perDp)
+    val width = (meters / perDp).toFloat()
+    Column(
+        Modifier.background(Color.White.copy(alpha = 0.78f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 3.dp),
+    ) {
+        Text(Geo.scaleLabel(meters), style = MaterialTheme.typography.labelSmall, color = Color.Black)
+        Canvas(Modifier.width(width.dp).height(6.dp)) {
+            val stroke = 2.dp.toPx()
+            drawLine(Color.Black, Offset(0f, size.height), Offset(size.width, size.height), stroke)
+            drawLine(Color.Black, Offset(0f, 0f), Offset(0f, size.height), stroke)
+            drawLine(Color.Black, Offset(size.width, 0f), Offset(size.width, size.height), stroke)
+        }
+    }
+}
+
+/** Shown while the route dialog is tucked away so the map can be used to choose a spot. */
+@Composable
+private fun PickBanner(vm: AppViewModel, slot: Pick, modifier: Modifier) {
+    Card(modifier.fillMaxWidth().padding(8.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Hold on the map to choose ${slot.label}", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { vm.quick = slot }) { Text("Saved places") }
+                TextButton(onClick = { vm.cancelPick() }) { Text("Cancel") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PinCard(vm: AppViewModel, target: Target, onSave: () -> Unit) {
+    val isWeather = vm.isWeatherSpot(target)
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                Modifier.fillMaxWidth().clickable { vm.infoMinimized = !vm.infoMinimized },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(target.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Text(if (vm.infoMinimized) "▴ Show" else "▾ Hide", style = MaterialTheme.typography.labelMedium)
+            }
+            if (!vm.infoMinimized) {
+                Text("%.6f, %.6f".format(target.point.lat, target.point.lon), style = MaterialTheme.typography.bodySmall)
+                if (target.approximate) {
+                    Text("Approximate position. Check the pin.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+                if (isWeather) Text("Weather location", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                if (target.placeId != null) Text("Saved place · ${target.category.orEmpty()}", style = MaterialTheme.typography.bodySmall)
+                if (target.note.isNotBlank()) Text(target.note, style = MaterialTheme.typography.bodyMedium)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(onClick = { vm.openRoute(target) }) { Text("Route") }
+                    OutlinedButton(onClick = { vm.shareFor = target }) { Text("Share") }
+                    if (target.placeId == null) OutlinedButton(onClick = onSave) { Text("Save") }
+                    if (isWeather) {
+                        OutlinedButton(onClick = { vm.setWeatherSpot(null, null, null) }) { Text("Remove weather pin") }
+                    } else {
+                        OutlinedButton(onClick = { vm.weatherHere(target) }) { Text("Weather here") }
+                    }
+                    TextButton(onClick = { vm.select(null) }) { Text("Close") }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
     val trip by Trip.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
-    var saving by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf<Target?>(null) }
+    val slot = vm.picking
 
     Box(Modifier.fillMaxSize()) {
         OfflineMap(
             vm,
             route = if (trip.active) trip.route else vm.route,
+            rain = if (trip.active) trip.rain else vm.routeRain,
             me = if (trip.active) trip.position ?: vm.position else vm.position,
             follow = trip.active,
             modifier = Modifier.fillMaxSize(),
         )
 
-        if (!trip.active) {
+        if (slot != null) {
+            PickBanner(vm, slot, Modifier.align(Alignment.TopCenter))
+        } else if (!trip.active) {
             Card(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp)) {
                 Column(Modifier.padding(8.dp)) {
                     OutlinedTextField(
@@ -99,7 +179,11 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
                         }
                         Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
                             Places.search(vm.places, query, vm.position).take(5).forEach { p ->
-                                SearchRow("★ ${p.name}", p.category, p.point, vm.position) { choose(p.name, p.point) }
+                                SearchRow("★ ${p.name}", p.category, p.point, vm.position) {
+                                    vm.select(p.asTarget())
+                                    query = ""
+                                    vm.searchOffline("")
+                                }
                             }
                             vm.offlineHits.forEach { h ->
                                 SearchRow(h.name, h.detail, h.point, vm.position) { choose(h.name, h.point) }
@@ -128,25 +212,38 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
             }
         }
 
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp), horizontalAlignment = Alignment.End) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                MiniCompass(vm.mapBearing) { vm.resetNorth = true }
-                Button(onClick = { vm.update(vm.settings.copy(radarOverlay = !vm.settings.radarOverlay)) }) {
-                    Text(if (vm.settings.radarOverlay) "Radar on" else "Radar off")
-                }
+        // Half of the dial sinks into the bottom bar below the map.
+        Box(Modifier.align(Alignment.BottomCenter)) { MiniCompass(vm.mapBearing) { vm.resetNorth = true } }
+
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 54.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                ScaleBar(vm.mapZoom, vm.mapLat)
+                Box(Modifier.weight(1f))
                 Button(onClick = { vm.position?.let { vm.focus = it } }, enabled = vm.position != null) { Text("◎ Me") }
             }
-            val target = vm.target
-            if (trip.active || target != null || vm.busy != null || vm.message != null || trip.message != null) {
-                Card(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        vm.busy?.let {
-                            Text(it)
-                            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Column(
+                Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val note = vm.message ?: trip.message
+                if (vm.busy != null || note != null) {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            vm.busy?.let {
+                                Text(it)
+                                LinearProgressIndicator(Modifier.fillMaxWidth())
+                            }
+                            vm.message?.let { Text(it, Modifier.clickable { vm.message = null }, color = MaterialTheme.colorScheme.error) }
+                            trip.message?.let { Text(it, Modifier.clickable { vm.clearTripMessage() }) }
                         }
-                        vm.message?.let { Text(it, Modifier.clickable { vm.message = null }, color = MaterialTheme.colorScheme.error) }
-                        trip.message?.let { Text(it, Modifier.clickable { vm.clearTripMessage() }) }
-                        if (trip.active) {
+                    }
+                }
+                if (trip.active) {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             val p = trip.progress
                             if (p == null) {
                                 Text("Waiting for GPS…")
@@ -155,55 +252,47 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
                                 Text(p.nextInstruction, style = MaterialTheme.typography.titleMedium)
                                 Text("${TripService.distanceText(p.remainingMeters)} left · ${(p.remainingSeconds / 60).toInt()} min")
                             }
+                            if (trip.stops.isNotEmpty()) Text("Stops left: ${trip.stops.size}", style = MaterialTheme.typography.bodySmall)
                             trip.rain?.let { RainReport(it) }
                             Button(onClick = { TripService.stop(context) }) { Text("Stop trip") }
-                        } else if (target != null) {
-                            Text(target.name, style = MaterialTheme.typography.titleMedium)
-                            Text("%.6f, %.6f".format(target.point.lat, target.point.lon), style = MaterialTheme.typography.bodySmall)
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                TravelMode.entries.forEach { mode ->
-                                    FilterChip(
-                                        selected = vm.settings.mode == mode,
-                                        onClick = { vm.update(vm.settings.copy(mode = mode)); vm.select(target) },
-                                        label = { Text(mode.label) },
-                                    )
-                                }
-                            }
-                            vm.customStart?.let { start ->
-                                TextButton(onClick = { vm.customStart = null }) { Text("From: ${start.name} (tap to use GPS)") }
-                            }
-                            vm.route?.let { r ->
-                                Text("${TripService.distanceText(r.distanceMeters)} · about ${(r.durationSeconds / 60).toInt()} min")
-                                if (r.mode == TravelMode.RAIL) {
+                        }
+                    }
+                } else {
+                    val r = vm.route
+                    if (r != null) {
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                val via = if (vm.stops.isNotEmpty() && !r.rail) " via ${vm.stops.size} stop(s)" else ""
+                                Text("To ${vm.routeTo?.name ?: "destination"}$via", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "${r.mode.label}${if (r.rail) " + LRT/MRT" else ""} · ${TripService.distanceText(r.distanceMeters)} · about ${(r.durationSeconds / 60).toInt()} min",
+                                )
+                                if (r.rail) {
                                     r.maneuvers.filter { it.instruction.startsWith("Board") || it.instruction.startsWith("Get off") }
                                         .forEach { Text(it.instruction, style = MaterialTheme.typography.bodySmall) }
                                     Text("Times are estimates. Service hours are not checked.", style = MaterialTheme.typography.bodySmall)
                                 }
-                            }
-                            vm.routeRain?.let { RainReport(it) }
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (vm.route == null) {
-                                    Button(onClick = { vm.plan() }, enabled = vm.busy == null) { Text("Route") }
-                                } else {
+                                vm.routeRain?.let { RainReport(it) }
+                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Button(onClick = onStartTrip) { Text("Start trip") }
                                     OutlinedButton(onClick = { vm.checkRain() }, enabled = vm.busy == null) { Text("Check rain") }
+                                    OutlinedButton(onClick = { vm.panel = true }) { Text("Edit route") }
+                                    TextButton(onClick = { vm.clearRoute() }) { Text("Clear") }
                                 }
-                                OutlinedButton(onClick = { saving = true }) { Text("Save") }
-                                OutlinedButton(onClick = { vm.customStart = target; vm.select(null) }) { Text("Start here") }
-                                TextButton(onClick = { vm.select(null) }) { Text("Close") }
                             }
                         }
                     }
+                    vm.target?.let { target -> PinCard(vm, target) { saving = target } }
                 }
             }
         }
     }
 
-    val target = vm.target
-    if (saving && target != null) {
-        PlaceDialog(target.name, "Mall", "", target.point, onDismiss = { saving = false }) { name, category, note, point ->
+    saving?.let { target ->
+        PlaceDialog(target.name, "Mall", target.note, target.point, onDismiss = { saving = null }) { name, category, note, point ->
             vm.savePlace(name, category, point, note)
-            saving = false
+            saving = null
+            vm.select(null)
         }
     }
 }

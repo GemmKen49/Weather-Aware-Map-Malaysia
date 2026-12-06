@@ -32,7 +32,7 @@ class WeatherWidget : AppWidgetProvider() {
             try {
                 val fetch = scope.async {
                     runCatching { app.weather.warnings() }
-                    runCatching { app.weather.local(app.memory.weatherPoint()) }.getOrNull()
+                    runCatching { app.weather.local(app.memory.weatherPoint(), label = app.memory.weatherSpot()?.name) }.getOrNull()
                 }
                 // Broadcasts must finish quickly; a slow connection is retried at the next update.
                 val fresh = withTimeoutOrNull(8_000) { fetch.await() }

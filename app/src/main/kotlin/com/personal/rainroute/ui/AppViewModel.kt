@@ -43,10 +43,25 @@ enum class Tab(val label: String, val icon: String) {
     COMPASS("Compass", "🧭"), MAP("Map", "🗺"), PLACES("Places", "📍"), WEATHER("Weather", "🌧"), SETTINGS("Settings", "⚙")
 }
 
-data class Target(val name: String, val point: LatLon, val approximate: Boolean = false)
+data class Target(
+    val name: String,
+    val point: LatLon,
+    val approximate: Boolean = false,
+    val note: String = "",
+    val placeId: String? = null,
+    val category: String? = null,
+)
+
+/** What a long-press on the map is currently choosing. */
+enum class Pick(val label: String) {
+    FROM("the start"), TO("the destination"), STOP("a stop"), WEATHER("the weather location")
+}
+
+fun Place.asTarget() = Target(name, point, note = note, placeId = id, category = category)
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as App
+    private val camera0 = app.memory.camera()
 
     var tab by mutableStateOf(Tab.MAP)
     var settings by mutableStateOf(app.settings.load())
@@ -54,7 +69,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var places by mutableStateOf(app.places.load())
         private set
     var position by mutableStateOf<LatLon?>(null)
-    var customStart by mutableStateOf<Target?>(null)
+    var routeFrom by mutableStateOf<Target?>(null) // null means "my GPS position"
+    var routeTo by mutableStateOf<Target?>(null)
+    var stops by mutableStateOf<List<Target>>(emptyList())
+        private set
+    var panel by mutableStateOf(false)
+    var picking by mutableStateOf<Pick?>(null)
+        private set
+    var quick by mutableStateOf<Pick?>(null)
+    var shareFor by mutableStateOf<Target?>(null)
+    var infoMinimized by mutableStateOf(false)
+    var weatherSpot by mutableStateOf(app.memory.weatherSpot())
+        private set
+    var mapZoom by mutableStateOf(camera0?.zoom ?: 10.0)
+    var mapLat by mutableStateOf(camera0?.point?.lat ?: 3.139)
     var target by mutableStateOf<Target?>(null)
         private set
     var route by mutableStateOf<Route?>(null)
@@ -65,7 +93,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var message by mutableStateOf<String?>(null)
     var focus by mutableStateOf<LatLon?>(null)
-    var camera: CameraMemory? = app.memory.camera()
+    var camera: CameraMemory? = camera0
         private set
     var mapBearing by mutableStateOf(camera?.bearing ?: 0.0)
     var resetNorth by mutableStateOf(false)
@@ -93,6 +121,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         private set
 
     private var work: Job? = null
+
+    private companion object {
+        const val SAME_SPOT_M = 15.0
+        val GENERIC_NAMES = setOf("Pinned location", "Dropped pin", "Shared location")
+    }
 
     init {
         if (settings.radarOverlay) refreshRadar()
@@ -141,13 +174,116 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         work?.cancel()
         busy = null
         target = newTarget
-        route = null
-        routeRain = null
         message = null
+        infoMinimized = false
         if (newTarget != null) {
             focus = newTarget.point
             tab = Tab.MAP
         }
+    }
+
+    /** Shows details for a tapped pin without moving the map. */
+    fun inspect(newTarget: Target) {
+        target = newTarget
+        message = null
+        infoMinimized = false
+    }
+
+    fun visiblePlaces(): List<Place> {
+        val spot = weatherSpot ?: return places
+        return places.filter { it.id != spot.placeId && Geo.distance(it.point, spot.point) > SAME_SPOT_M }
+    }
+
+    private fun spotTarget(spot: com.personal.rainroute.data.WeatherSpot): Target {
+        val place = places.firstOrNull { it.id == spot.placeId } ?: places.firstOrNull { Geo.distance(it.point, spot.point) <= SAME_SPOT_M }
+        return Target(
+            place?.name ?: spot.name ?: "Weather location", spot.point,
+            note = place?.note.orEmpty(), placeId = place?.id, category = place?.category,
+        )
+    }
+
+    /** Everything on the map that can be tapped. The weather pin comes first so it wins an overlap. */
+    fun pins(): List<Target> = listOfNotNull(weatherSpot?.let(::spotTarget)) + visiblePlaces().map { it.asTarget() }
+
+    fun isWeatherSpot(t: Target) = weatherSpot?.let { Geo.distance(it.point, t.point) <= SAME_SPOT_M } == true
+
+    // ---- Route planning ----
+
+    fun openRoute(to: Target? = null) {
+        if (to != null) routeTo = to else if (routeTo == null) routeTo = target
+        panel = true
+    }
+
+    fun startPick(slot: Pick) {
+        picking = slot
+        quick = null
+        panel = false
+        tab = Tab.MAP
+    }
+
+    fun cancelPick() {
+        val slot = picking
+        picking = null
+        quick = null
+        if (slot == Pick.WEATHER) tab = Tab.WEATHER else if (slot != null) panel = true
+    }
+
+    /** Fills a route slot, or the weather location, and returns to where the user was. */
+    fun assign(slot: Pick, t: Target) {
+        picking = null
+        quick = null
+        when (slot) {
+            Pick.FROM -> routeFrom = t
+            Pick.TO -> routeTo = t
+            Pick.STOP -> stops = stops + t
+            Pick.WEATHER -> weatherHere(t)
+        }
+        if (slot == Pick.WEATHER) {
+            tab = Tab.WEATHER
+        } else {
+            route = null
+            routeRain = null
+            panel = true
+        }
+    }
+
+    fun useGpsAsStart() {
+        routeFrom = null
+        route = null
+        routeRain = null
+    }
+
+    fun removeStop(index: Int) {
+        stops = stops.filterIndexed { i, _ -> i != index }
+    }
+
+    fun swapEnds() {
+        val to = routeTo
+        val from = routeFrom ?: position?.let { Target("My location", it) }
+        routeTo = from
+        routeFrom = to
+    }
+
+    fun clearRoute() {
+        work?.cancel()
+        busy = null
+        route = null
+        routeRain = null
+    }
+
+    // ---- Weather location ----
+
+    fun weatherHere(t: Target) {
+        val generic = t.placeId == null && t.name in GENERIC_NAMES
+        setWeatherSpot(t.point, if (generic) null else t.name, t.placeId)
+    }
+
+    fun setWeatherSpot(point: LatLon?, name: String?, placeId: String?) {
+        val spot = point?.let { com.personal.rainroute.data.WeatherSpot(name, it, placeId) }
+        weatherSpot = spot
+        app.memory.saveWeatherSpot(spot)
+        local = null
+        loadWeather(force = true)
     }
 
     /** Accepts coordinates, plus codes and shared map links. Goes online only for short links. */
@@ -173,15 +309,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun plan() {
-        val to = target ?: return
-        val from = customStart?.point ?: position
-        if (from == null) {
-            message = "Waiting for GPS. You can also long-press the map and choose \"Start here\"."
+        val to = routeTo
+        if (to == null) {
+            message = "Choose a destination first"
             return
         }
+        val from = routeFrom?.point ?: position
+        if (from == null) {
+            message = "Waiting for GPS. Pick a start on the map instead."
+            return
+        }
+        val s = settings
+        val via = stops.map { it.point }
+        panel = false
         route = null
         routeRain = null
-        task("Routing offline") { route = app.planner.plan(from, to.point, settings.mode, settings.avoidTolls) }
+        task("Routing offline") { route = app.planner.plan(from, to.point, s.mode, s.avoidTolls, via, s.useRail) }
     }
 
     fun checkRain() {
@@ -191,8 +334,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun prepareTrip(): Boolean {
         val r = route ?: return false
-        val to = target ?: return false
-        Trip.state.value = TripState(destinationName = to.name, destination = to.point, route = r, rain = routeRain)
+        val to = routeTo ?: return false
+        Trip.state.value = TripState(
+            destinationName = to.name, destination = to.point, stops = if (r.rail) emptyList() else stops.map { it.point },
+            route = r, rain = routeRain,
+        )
         return true
     }
 
@@ -201,6 +347,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun savePlace(name: String, category: String, point: LatLon, note: String, id: String? = null) {
         val place = Place(id ?: UUID.randomUUID().toString(), name.trim().ifEmpty { "Unnamed" }, category, point, note.trim())
         persist(places.filter { it.id != place.id } + place)
+        // Keep the weather pin in step when its saved place is renamed or moved.
+        weatherSpot?.takeIf { it.placeId == place.id && (it.point != place.point || it.name != place.name) }
+            ?.let { setWeatherSpot(place.point, place.name, place.id) }
     }
 
     fun deletePlace(place: Place) = persist(places.filter { it.id != place.id })
@@ -290,8 +439,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun loadWeather(force: Boolean = false) {
         weatherJob?.cancel()
         weatherError = null
-        if (local == null) local = app.weather.savedLocal()
-        val point = position ?: app.memory.weatherPoint()
+        val spot = weatherSpot
+        val point = spot?.point ?: position ?: app.memory.weatherPoint()
+        if (local == null) local = app.weather.savedLocal()?.takeIf { Geo.distance(it.value.point, point) < 3000 }
         weatherJob = viewModelScope.launch {
             suspend fun <T> attempt(label: String, block: suspend () -> T, use: (T) -> Unit) {
                 try {
@@ -302,7 +452,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     weatherError = "$label unavailable. Check your connection."
                 }
             }
-            attempt("Local weather", { app.weather.local(point, force) }) { local = it }
+            attempt("Local weather", { app.weather.local(point, force, spot?.name) }) { local = it }
             attempt("Warnings", { app.weather.warnings(force) }) { warnings = it }
             attempt("State forecast", { app.weather.forecast(force) }) { forecast = it }
             WeatherWidget.refreshAll(app)

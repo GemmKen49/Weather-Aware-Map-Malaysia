@@ -87,25 +87,31 @@ class WeatherRepository(context: Context) {
     fun savedLocal(): Cached<LocalWeather>? =
         savedOverview()?.let { runCatching { read(it, now() - it.getLong("at") > OVERVIEW_TTL) }.getOrNull() }
 
-    suspend fun local(point: LatLon, force: Boolean = false): Cached<LocalWeather> = withContext(Dispatchers.IO) {
+    /** [label] names a place the user picked; without it the area name is looked up from the position. */
+    suspend fun local(point: LatLon, force: Boolean = false, label: String? = null): Cached<LocalWeather> = withContext(Dispatchers.IO) {
         val saved = savedOverview()
         val savedPoint = saved?.let { LatLon(it.optDouble("lat"), it.optDouble("lon")) }
         val near = savedPoint != null && Geo.distance(savedPoint, point) < 3000
-        if (!force && saved != null && near && now() - saved.optLong("at") < OVERVIEW_TTL) return@withContext read(saved, false)
+        val custom = label != null
+        val reusable = saved != null && near && saved.optBoolean("custom") == custom &&
+            (label == null || saved.optString("area") == label)
+        if (!force && saved != null && reusable && now() - saved.optLong("at") < OVERVIEW_TTL) return@withContext read(saved, false)
         try {
             val body = Net.text(WeatherText.url(point))
             WeatherText.parse(body, now()) // Only keep responses that can be read.
-            val knownArea = if (near) saved?.optString("area").orEmpty() else ""
-            val area = knownArea.takeIf { it.isNotBlank() && it != UNKNOWN_AREA }
+            val knownArea = if (reusable) saved?.optString("area").orEmpty() else ""
+            val area = label?.takeIf { it.isNotBlank() }
+                ?: knownArea.takeIf { it.isNotBlank() && it != UNKNOWN_AREA }
                 ?: runCatching { PlaceSearch.parseAreaName(Net.text(PlaceSearch.reverseUrl(point))) }.getOrNull()
                 ?: UNKNOWN_AREA
-            val fresh = JSONObject().put("lat", point.lat).put("lon", point.lon).put("at", now()).put("area", area).put("body", body)
+            val fresh = JSONObject().put("lat", point.lat).put("lon", point.lon).put("at", now()).put("area", area).put("custom", custom).put("body", body)
             val temp = File.createTempFile("overview", ".tmp", dir)
             temp.writeText(fresh.toString())
             if (!temp.renameTo(overviewFile)) temp.delete()
             read(fresh, false)
         } catch (e: java.io.IOException) {
-            if (saved == null) throw e
+            // A saved copy of a different place would be misleading, so only reuse one for this place.
+            if (saved == null || !near) throw e
             read(saved, true)
         }
     }

@@ -35,3 +35,15 @@ object Places {
         return if (near == null) hits.sortedBy { it.name.lowercase() } else hits.sortedBy { Geo.distance(near, it.point) }
     }
 }
+
+/** Text that other apps can open or paste: links and plain coordinates. */
+object ShareLinks {
+    private fun n(v: Double) = String.format(java.util.Locale.US, "%.6f", v)
+
+    fun googleMaps(p: LatLon) = "https://www.google.com/maps?q=${n(p.lat)},${n(p.lon)}"
+
+    fun openStreetMap(p: LatLon) =
+        "https://www.openstreetmap.org/?mlat=${n(p.lat)}&mlon=${n(p.lon)}#map=17/${n(p.lat)}/${n(p.lon)}"
+
+    fun plain(p: LatLon) = "${n(p.lat)}, ${n(p.lon)}"
+}

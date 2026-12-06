@@ -124,6 +124,32 @@ object Geo {
         return line.last()
     }
 
+    /** The part of [line] between two distances measured along it. */
+    fun slice(line: List<LatLon>, cumulative: DoubleArray, from: Double, to: Double): List<LatLon> {
+        val out = ArrayList<LatLon>()
+        out.add(pointAt(line, cumulative, from))
+        for (i in line.indices) if (cumulative[i] > from && cumulative[i] < to) out.add(line[i])
+        out.add(pointAt(line, cumulative, to))
+        return out
+    }
+
+    /** Metres covered by one density-independent pixel (MapLibre's world is 512 of them wide at zoom 0). */
+    fun metersPerDp(lat: Double, zoom: Double): Double =
+        40_075_016.686 * cos(Math.toRadians(lat)) / (512.0 * 2.0.pow(zoom))
+
+    /** Largest 1, 2 or 5 times a power of ten that fits in [maxMeters]. */
+    fun scaleStep(maxMeters: Double): Double {
+        if (maxMeters <= 0.0) return 1.0
+        val base = 10.0.pow(floor(kotlin.math.log10(maxMeters)))
+        return listOf(5.0, 2.0, 1.0).map { it * base }.first { it <= maxMeters }
+    }
+
+    fun scaleLabel(meters: Double): String =
+        if (meters >= 1000) "${(meters / 1000).toInt()} km" else "${meters.toInt()} m"
+
+    /** Signed turn from facing [heading] to a [bearing]: negative is left, positive is right. */
+    fun turn(heading: Double, bearing: Double): Double = normalize(bearing - heading + 180) - 180
+
     fun tilePixel(p: LatLon, zoom: Int, tileSize: Int = 256): TilePixel {
         val n = 2.0.pow(zoom)
         val x = (p.lon + 180.0) / 360.0 * n

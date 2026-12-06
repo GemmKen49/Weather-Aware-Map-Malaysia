@@ -195,6 +195,65 @@ class CoreTest {
         assertEquals("Thunderstorm", WeatherText.label(o.current.code))
     }
 
+    @Test fun shareLinksCanBeReadBack() {
+        val p = LatLon(3.1177, 101.6774)
+        assertPoint(p.lat, p.lon, found(ShareLinks.googleMaps(p)).point)
+        val osm = found(ShareLinks.openStreetMap(p))
+        assertPoint(p.lat, p.lon, osm.point)
+        assertEquals(false, osm.approximate)
+        assertPoint(p.lat, p.lon, found(ShareLinks.plain(p)).point)
+        assertTrue(found("https://www.openstreetmap.org/#map=15/3.1500/101.7100").approximate)
+    }
+
+    @Test fun scaleBarMaths() {
+        assertEquals(500.0, Geo.scaleStep(730.0), 1e-9)
+        assertEquals(2000.0, Geo.scaleStep(2999.0), 1e-9)
+        assertEquals(1.0, Geo.scaleStep(1.5), 1e-9)
+        assertEquals("2 km", Geo.scaleLabel(2000.0))
+        assertEquals("500 m", Geo.scaleLabel(500.0))
+        // Zoom 0 spans the world in 512 dp, so one dp is about 78 km at the equator.
+        assertEquals(78271.5, Geo.metersPerDp(0.0, 0.0), 1.0)
+        assertTrue(Geo.metersPerDp(3.0, 15.0) < Geo.metersPerDp(3.0, 14.0))
+    }
+
+    @Test fun turnAngle() {
+        assertEquals(40.0, Geo.turn(350.0, 30.0), 1e-9)
+        assertEquals(-90.0, Geo.turn(90.0, 0.0), 1e-9)
+    }
+
+    @Test fun routeSlicing() {
+        val cum = route.cumulative
+        val part = Geo.slice(route.shape, cum, cum[1] / 2, cum[1] + 1000)
+        assertEquals(3, part.size)
+        assertEquals(101.05, part.first().lon, 1e-4)
+        assertEquals(2, Geo.slice(route.shape, cum, 0.0, cum[1] / 2).size)
+    }
+
+    @Test fun rainColouredRoute() {
+        val total = route.cumulative.last()
+        val samples = listOf(0.0, total / 2, total).map { along ->
+            val pt = RoutePoint(Geo.pointAt(route.shape, route.cumulative, along), along, 1000)
+            RainSample(pt, if (along == total / 2) RainLevel.HEAVY else RainLevel.DRY, null)
+        }
+        val pieces = Rain.colourSegments(route, samples, 1000)
+        assertEquals(listOf(RainLevel.HEAVY, RainLevel.HEAVY), pieces.map { it.level })
+        assertEquals(1, Rain.colourSegments(route, emptyList(), 0).size)
+        val dry = Rain.colourSegments(route, samples.map { it.copy(radarNow = RainLevel.DRY) }, 1000)
+        assertTrue(dry.all { it.level == RainLevel.DRY })
+    }
+
+    @Test fun multiStopRequest() {
+        val json = RouteJson.request(listOf(line[0], line[1], line[2]), "auto", false)
+        assertEquals(3, org.json.JSONObject(json).getJSONArray("locations").length())
+    }
+
+    @Test fun warningKeysAndStates() {
+        val a = Warning("Thunderstorms", "Selangor", null, 5)
+        assertEquals(a.key, a.copy().key)
+        assertTrue(a.key != a.copy(text = "Johor").key)
+        assertEquals(1, MetMalaysia.relevant(listOf(a, a.copy(text = "Johor")), setOf("Selangor")).size)
+    }
+
     @Test fun placesRoundTripAndSearch() {
         val list = listOf(Place("1", "Mid Valley", "Mall", LatLon(3.1177, 101.6774)), Place("2", "Home", "Home", LatLon(3.0, 101.0)))
         assertEquals(list, Places.decode(Places.encode(list)))

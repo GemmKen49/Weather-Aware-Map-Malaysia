@@ -8,18 +8,21 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.view.Surface
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface as MaterialSurface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -29,46 +32,144 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.personal.rainroute.core.Geo
 import com.personal.rainroute.trip.TripService
-import kotlin.math.cos
+import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
-private val NORTH_RED = Color(0xFFD32F2F)
+private val NORTH_RED = Color(0xFFFF5252)
+private val GOLD = Color(0xFFFFC857)
+private val GOLD_DARK = Color(0xFFC79A2E)
+private val CYAN = Color(0xFF4DD0E1)
 
-/** Small map overlay. The red end of the needle points to north; tapping turns the map north-up. */
+private val DIRECTIONS = listOf("N" to 0, "NE" to 45, "E" to 90, "SE" to 135, "S" to 180, "SW" to 225, "W" to 270, "NW" to 315)
+
+/**
+ * Draws one dial around [centre]. The golden hand always points up, which is the way the screen faces.
+ * The ring turns by [ringDegrees], so N, NE, E, SE, S, SW, W and NW show where those directions really are.
+ * [destination] is an optional angle relative to the top of the screen, drawn as a cyan arrow.
+ */
+private fun DrawScope.drawDial(
+    centre: Offset,
+    radius: Float,
+    ringDegrees: Float,
+    measurer: TextMeasurer,
+    fine: Boolean,
+    destination: Float?,
+) {
+    drawCircle(
+        brush = Brush.radialGradient(listOf(Color(0xFF3B4C55), Color(0xFF0E161A)), centre, radius),
+        radius = radius,
+        center = centre,
+    )
+    drawCircle(
+        brush = Brush.sweepGradient(
+            listOf(Color(0xFFECEFF1), Color(0xFF78909C), Color(0xFFECEFF1), Color(0xFF455A64), Color(0xFFECEFF1)),
+            centre,
+        ),
+        radius = radius * 0.985f,
+        center = centre,
+        style = Stroke(radius * 0.045f),
+    )
+    drawCircle(Color.White.copy(alpha = 0.18f), radius * 0.46f, centre, style = Stroke(radius * 0.008f))
+
+    rotate(ringDegrees, centre) {
+        val spacing = if (fine) 5 else 15
+        for (deg in 0 until 360 step spacing) {
+            val major = deg % 45 == 0
+            val medium = deg % 15 == 0
+            val length = radius * if (major) 0.11f else if (medium) 0.07f else 0.04f
+            val colour = if (deg == 0) NORTH_RED else Color.White.copy(alpha = if (major) 0.95f else 0.5f)
+            rotate(deg.toFloat(), centre) {
+                drawLine(
+                    colour,
+                    Offset(centre.x, centre.y - radius * 0.9f),
+                    Offset(centre.x, centre.y - radius * 0.9f + length),
+                    radius * if (major) 0.026f else 0.012f,
+                )
+            }
+        }
+        for ((name, deg) in DIRECTIONS) {
+            val main = deg % 90 == 0
+            val style = TextStyle(
+                fontSize = (radius * if (main) 0.2f else 0.115f).toSp(),
+                fontWeight = FontWeight.Bold,
+                color = if (deg == 0) NORTH_RED else Color.White.copy(alpha = if (main) 1f else 0.72f),
+            )
+            val text = measurer.measure(name, style)
+            rotate(deg.toFloat(), centre) {
+                drawText(
+                    text,
+                    topLeft = Offset(centre.x - text.size.width / 2f, centre.y - radius * 0.68f - text.size.height / 2f),
+                )
+            }
+        }
+    }
+
+    if (destination != null) {
+        rotate(destination, centre) {
+            val arrow = Path().apply {
+                moveTo(centre.x, centre.y - radius * 0.82f)
+                lineTo(centre.x + radius * 0.09f, centre.y - radius * 0.3f)
+                lineTo(centre.x, centre.y - radius * 0.36f)
+                lineTo(centre.x - radius * 0.09f, centre.y - radius * 0.3f)
+                close()
+            }
+            drawPath(arrow, CYAN)
+        }
+    }
+
+    // The fixed hand, in two shades so it looks raised.
+    val tip = Offset(centre.x, centre.y - radius * 0.6f)
+    val w = radius * 0.065f
+    drawPath(
+        Path().apply { moveTo(tip.x, tip.y); lineTo(centre.x, centre.y + w); lineTo(centre.x - w, centre.y); close() },
+        GOLD_DARK,
+    )
+    drawPath(
+        Path().apply { moveTo(tip.x, tip.y); lineTo(centre.x + w, centre.y); lineTo(centre.x, centre.y + w); close() },
+        GOLD,
+    )
+    drawCircle(Color(0xFF10181C), radius * 0.065f, centre)
+    drawCircle(GOLD, radius * 0.04f, centre)
+    // Marker on the rim that the ring turns under.
+    drawPath(
+        Path().apply {
+            moveTo(centre.x - radius * 0.045f, centre.y - radius)
+            lineTo(centre.x + radius * 0.045f, centre.y - radius)
+            lineTo(centre.x, centre.y - radius * 0.9f)
+            close()
+        },
+        GOLD,
+    )
+}
+
+/** Map overlay. Only the top half shows, the rest sinks into the bottom bar. Tapping turns the map north-up. */
 @Composable
 fun MiniCompass(mapBearing: Double, onClick: () -> Unit) {
-    MaterialSurface(onClick = onClick, shape = CircleShape, shadowElevation = 4.dp, modifier = Modifier.size(48.dp)) {
-        Canvas(Modifier.fillMaxSize().padding(8.dp)) {
-            rotate(-mapBearing.toFloat()) {
-                val half = size.width * 0.18f
-                val north = Path().apply {
-                    moveTo(center.x, 0f)
-                    lineTo(center.x + half, center.y)
-                    lineTo(center.x - half, center.y)
-                    close()
-                }
-                val south = Path().apply {
-                    moveTo(center.x, size.height)
-                    lineTo(center.x + half, center.y)
-                    lineTo(center.x - half, center.y)
-                    close()
-                }
-                drawPath(north, NORTH_RED)
-                drawPath(south, Color(0xFF90A4AE))
-            }
+    val measurer = rememberTextMeasurer()
+    Box(Modifier.width(104.dp).height(52.dp).clickable(onClick = onClick)) {
+        Canvas(Modifier.fillMaxSize().clipToBounds()) {
+            drawDial(Offset(size.width / 2, size.height), size.width / 2, (-mapBearing).toFloat(), measurer, false, null)
         }
     }
 }
@@ -148,6 +249,8 @@ private fun rememberHeading(): Pair<Boolean, Heading> {
 @Composable
 fun CompassScreen(vm: AppViewModel) {
     val (available, reading) = rememberHeading()
+    val measurer = rememberTextMeasurer()
+    var toDestination by remember { mutableStateOf(false) }
     val here = vm.position
     val reference = here ?: vm.camera?.point
     val declination = remember(reference) {
@@ -156,73 +259,67 @@ fun CompassScreen(vm: AppViewModel) {
         } ?: 0.0
     }
     val heading = reading.magnetic?.let { Geo.normalize(it + declination) }
-    val target = vm.target
-    val targetBearing = if (here != null && target != null) Geo.bearing(here, target.point) else null
-    val ink = MaterialTheme.colorScheme.onSurface
-    val accent = MaterialTheme.colorScheme.primary
+    val destination = vm.target ?: vm.routeTo
+    val bearing = if (here != null && destination != null) Geo.bearing(here, destination.point) else null
+    val canPoint = bearing != null
+    val pointing = toDestination && canPoint
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        if (!available) {
-            Text("This phone has no magnetic compass sensor.")
-            return@Column
-        }
-        Text(
-            heading?.let { "${it.roundToInt() % 360}° ${Geo.cardinal(it)}" } ?: "Reading sensor…",
-            style = MaterialTheme.typography.displayMedium,
-        )
-        Box(Modifier.size(300.dp), contentAlignment = Alignment.Center) {
-            val turn = heading ?: 0.0
-            Canvas(Modifier.fillMaxSize()) {
-                val radius = size.width / 2
-                for (degrees in 0 until 360 step 6) {
-                    rotate((degrees - turn).toFloat()) {
-                        val length = if (degrees % 30 == 0) 16.dp.toPx() else 8.dp.toPx()
-                        drawLine(
-                            if (degrees == 0) NORTH_RED else ink,
-                            Offset(center.x, center.y - radius),
-                            Offset(center.x, center.y - radius + length),
-                            strokeWidth = if (degrees % 30 == 0) 3.dp.toPx() else 1.dp.toPx(),
-                        )
-                    }
-                }
-                // Fixed marker: the direction the top of the phone is facing.
-                drawLine(accent, Offset(center.x, center.y - radius), Offset(center.x, center.y - radius + 36.dp.toPx()), 5.dp.toPx())
-                if (targetBearing != null) {
-                    rotate((targetBearing - turn).toFloat()) {
-                        val arrow = Path().apply {
-                            moveTo(center.x, center.y - radius * 0.5f)
-                            lineTo(center.x + 18.dp.toPx(), center.y + 18.dp.toPx())
-                            lineTo(center.x, center.y + 4.dp.toPx())
-                            lineTo(center.x - 18.dp.toPx(), center.y + 18.dp.toPx())
-                            close()
-                        }
-                        drawPath(arrow, accent)
-                    }
-                }
+    Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (!available) {
+                Text("This phone has no magnetic compass sensor.")
+                return@Column
             }
-            listOf("N" to 0, "E" to 90, "S" to 180, "W" to 270).forEach { (letter, degrees) ->
-                val angle = Math.toRadians(degrees - turn)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !pointing, onClick = { toDestination = false }, label = { Text("North") })
+                FilterChip(selected = pointing, onClick = { toDestination = true }, enabled = canPoint, label = { Text("Destination") })
+            }
+            if (pointing && heading != null && bearing != null && destination != null && here != null) {
+                val turn = Geo.turn(heading, bearing)
                 Text(
-                    letter,
-                    Modifier.offset((sin(angle) * 112).dp, (-cos(angle) * 112).dp),
-                    color = if (letter == "N") NORTH_RED else ink,
-                    style = MaterialTheme.typography.headlineSmall,
+                    when {
+                        abs(turn) < 5 -> "Straight ahead"
+                        turn > 0 -> "Turn right ${turn.roundToInt()}°"
+                        else -> "Turn left ${(-turn).roundToInt()}°"
+                    },
+                    style = MaterialTheme.typography.displaySmall,
+                )
+                Text(
+                    "${destination.name} · ${TripService.distanceText(Geo.distance(here, destination.point))} ${Geo.cardinal(bearing)}",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            } else {
+                Text(
+                    heading?.let { "${it.roundToInt() % 360}° ${Geo.cardinal(it)}" } ?: "Reading sensor…",
+                    style = MaterialTheme.typography.displayMedium,
+                )
+                Text(
+                    if (canPoint) "Switch to Destination to follow the cyan arrow" else "Pick a destination on the map to point at it",
+                    style = MaterialTheme.typography.bodySmall,
                 )
             }
-        }
-        if (reading.accuracy < SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM) {
-            Text("Low accuracy. Move the phone in a figure 8, away from metal and magnets.", color = MaterialTheme.colorScheme.error)
-        }
-        if (here != null) Text("%.5f, %.5f".format(here.lat, here.lon)) else Text("Waiting for GPS (north still works)")
-        if (target != null && here != null && targetBearing != null) {
+            if (reading.accuracy < SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM) {
+                Text("Low accuracy. Move the phone in a figure 8, away from metal and magnets.", color = MaterialTheme.colorScheme.error)
+            }
             Text(
-                "Arrow: ${target.name}, ${TripService.distanceText(Geo.distance(here, target.point))} ${Geo.cardinal(targetBearing)}",
-                style = MaterialTheme.typography.titleMedium,
+                here?.let { "%.5f, %.5f".format(it.lat, it.lon) } ?: "Waiting for GPS (north still works)",
+                style = MaterialTheme.typography.bodySmall,
             )
+        }
+
+        if (available) {
+            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                val dial = minOf(maxWidth - 16.dp, 440.dp)
+                Canvas(Modifier.width(dial).height(dial / 2).clipToBounds()) {
+                    val turn = (-(heading ?: 0.0)).toFloat()
+                    val arrow = if (pointing && heading != null && bearing != null) Geo.turn(heading, bearing).toFloat() else null
+                    drawDial(Offset(size.width / 2, size.height), size.width / 2, turn, measurer, true, arrow)
+                }
+            }
         }
     }
 }

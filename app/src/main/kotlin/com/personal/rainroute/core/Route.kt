@@ -3,12 +3,11 @@ package com.personal.rainroute.core
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class TravelMode(val label: String, val costing: String?) {
+enum class TravelMode(val label: String, val costing: String) {
     MOTORCYCLE("Motorcycle", "motorcycle"),
     CAR("Car", "auto"),
     BICYCLE("Bicycle", "bicycle"),
     WALK("Walk", "pedestrian"),
-    RAIL("LRT/MRT", null),
 }
 
 data class Maneuver(val instruction: String, val beginIndex: Int)
@@ -19,18 +18,23 @@ data class Route(
     val maneuvers: List<Maneuver>,
     val distanceMeters: Double,
     val durationSeconds: Double,
+    /** True when part of the trip is on the LRT/MRT. */
+    val rail: Boolean = false,
 ) {
     val cumulative: DoubleArray by lazy { Geo.cumulative(shape) }
 }
 
 object RouteJson {
-    fun request(from: LatLon, to: LatLon, costing: String, avoidTolls: Boolean): String {
+    fun request(from: LatLon, to: LatLon, costing: String, avoidTolls: Boolean): String =
+        request(listOf(from, to), costing, avoidTolls)
+
+    /** Every point after the first is a stop where a new leg begins. */
+    fun request(points: List<LatLon>, costing: String, avoidTolls: Boolean): String {
+        require(points.size >= 2) { "A route needs a start and an end" }
         val body = JSONObject()
             .put(
                 "locations",
-                JSONArray()
-                    .put(JSONObject().put("lat", from.lat).put("lon", from.lon))
-                    .put(JSONObject().put("lat", to.lat).put("lon", to.lon)),
+                JSONArray().apply { points.forEach { put(JSONObject().put("lat", it.lat).put("lon", it.lon)) } },
             )
             .put("costing", costing)
             .put("units", "kilometers")

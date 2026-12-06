@@ -14,7 +14,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.personal.rainroute.core.LatLon
+import com.personal.rainroute.core.Rain
 import com.personal.rainroute.core.Route
+import com.personal.rainroute.data.RouteRain
+import com.personal.rainroute.trip.Trip
 import com.personal.rainroute.data.CameraMemory
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
@@ -26,6 +29,22 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.sources.GeoJsonSource
 
+/** The tappable pin whose screen position is closest to a tap, within [limitPx]. */
+private fun nearestPin(map: MapLibreMap, pins: List<Target>, at: LatLng, limitPx: Float): Target? {
+    val tap = map.projection.toScreenLocation(at)
+    var best: Target? = null
+    var bestDistance = limitPx
+    for (pin in pins) {
+        val p = map.projection.toScreenLocation(LatLng(pin.point.lat, pin.point.lon))
+        val d = kotlin.math.hypot(p.x - tap.x, p.y - tap.y)
+        if (d < bestDistance) {
+            best = pin
+            bestDistance = d
+        }
+    }
+    return best
+}
+
 private fun saveView(vm: AppViewModel, map: MapLibreMap) {
     val c = map.cameraPosition
     val target = c.target ?: return
@@ -33,7 +52,7 @@ private fun saveView(vm: AppViewModel, map: MapLibreMap) {
 }
 
 @Composable
-fun OfflineMap(vm: AppViewModel, route: Route?, me: LatLon?, follow: Boolean, modifier: Modifier = Modifier) {
+fun OfflineMap(vm: AppViewModel, route: Route?, rain: RouteRain?, me: LatLon?, follow: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val mapView = remember {
         MapLibre.getInstance(context)
@@ -73,10 +92,25 @@ fun OfflineMap(vm: AppViewModel, route: Route?, me: LatLon?, follow: Boolean, mo
                 .target(LatLng(start.point.lat, start.point.lon)).zoom(start.zoom).bearing(start.bearing).build()
             ready.uiSettings.isCompassEnabled = false // Replaced by the app's own compass button.
             vm.mapBearing = start.bearing
-            ready.addOnCameraMoveListener { vm.mapBearing = ready.cameraPosition.bearing }
+            ready.addOnCameraMoveListener {
+                val c = ready.cameraPosition
+                vm.mapBearing = c.bearing
+                vm.mapZoom = c.zoom
+                c.target?.let { vm.mapLat = it.latitude }
+            }
             ready.addOnCameraIdleListener { saveView(vm, ready) }
+            val density = context.resources.displayMetrics.density
+            ready.addOnMapClickListener { at ->
+                if (Trip.state.value.active) return@addOnMapClickListener false
+                val hit = nearestPin(ready, vm.pins(), at, 28f * density)
+                if (hit != null) vm.inspect(hit)
+                hit != null
+            }
             ready.addOnMapLongClickListener {
-                vm.select(Target("Dropped pin", LatLon(it.latitude, it.longitude)))
+                if (Trip.state.value.active) return@addOnMapLongClickListener false
+                val point = LatLon(it.latitude, it.longitude)
+                val slot = vm.picking
+                if (slot != null) vm.assign(slot, Target("Pinned location", point)) else vm.select(Target("Dropped pin", point))
                 true
             }
             map = ready
@@ -93,8 +127,25 @@ fun OfflineMap(vm: AppViewModel, route: Route?, me: LatLon?, follow: Boolean, mo
     fun set(source: String, json: String) {
         style?.getSourceAs<GeoJsonSource>(source)?.setGeoJson(json)
     }
-    LaunchedEffect(style, route) { set("route", MapStyle.line(route?.shape)) }
-    LaunchedEffect(style, vm.places) { set("places", MapStyle.points(vm.places.map { it.point to it.name })) }
+    LaunchedEffect(style, route, rain) {
+        set(
+            "route",
+            if (route == null) MapStyle.line(null)
+            else MapStyle.routeLine(Rain.colourSegments(route, rain?.samples.orEmpty(), rain?.checkedAt ?: 0L)),
+        )
+    }
+    LaunchedEffect(style, vm.places, vm.weatherSpot) { set("places", MapStyle.points(vm.visiblePlaces().map { it.point to it.name })) }
+    LaunchedEffect(style, vm.weatherSpot) {
+        set("weather", MapStyle.points(listOfNotNull(vm.weatherSpot?.let { it.point to (it.name ?: "Weather") })))
+    }
+    LaunchedEffect(style, vm.routeFrom, vm.routeTo, vm.stops, vm.panel, vm.picking, route) {
+        val show = route != null || vm.panel || vm.picking != null
+        val items = if (!show) emptyList() else
+            listOfNotNull(vm.routeFrom?.let { it.point to "Start" }) +
+                vm.stops.mapIndexed { i, s -> s.point to "Stop ${i + 1}" } +
+                listOfNotNull(vm.routeTo?.let { it.point to "Destination" })
+        set("plan", MapStyle.points(items))
+    }
     LaunchedEffect(style, vm.target) { set("target", MapStyle.points(listOfNotNull(vm.target?.let { it.point to "" }))) }
     LaunchedEffect(style, me) { set("me", MapStyle.points(listOfNotNull(me?.let { it to "" }))) }
 

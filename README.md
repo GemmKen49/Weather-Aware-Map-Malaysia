@@ -21,7 +21,12 @@ For later updates, upload a new `RainRoute.zip`. **The repository becomes an exa
 - Search by place name: results come from your saved places and the offline index. **Search online** (Photon) is used only when tapped.
 - Add the RainRoute weather widget from your home screen. It refreshes about hourly for the last position the app saw.
 - Map colours: orange is expressway, yellow is main road, white is local street.
-- Long-press the map to drop a pin, then Route, Save or Start here.
+- Tap a saved pin (or long-press the map to drop one) to see its name, coordinates and notes. Use **Hide** to shrink the card. **Share** sends a Google Maps link, an OpenStreetMap link or plain coordinates.
+- **Route** opens the route panel. From fills in with GPS when available. **Pick on map** hides the panel: hold on the map to choose the spot, or tap **Saved places**. Add stops, pick Walk, Car, Motorcycle or Bicycle, and optionally **Use LRT/MRT** (drive or cycle to the nearest station, ride, then walk; with Walk it is walk, ride, walk).
+- The route line turns yellow, orange or red where rain is detected or forecast, after you tap Check rain or during a trip.
+- During a trip you also get a notification for each MET Malaysia warning that names a state ticked on the Weather page.
+- **Weather location**: on the Weather page tap Change to use a saved place, a spot on the map or typed coordinates. It shows as a purple pin on the map (replacing the saved place's green pin), and GPS is used again when you remove it.
+- The compass on the map (bottom centre) turns the map north-up when tapped. The Compass tab can point at north or at your selected destination.
 - Paste coordinates, plus codes or Google Maps links in the search box, or share them to RainRoute from WhatsApp or Maps. Short links (`maps.app.goo.gl`) need internet once.
 - Check rain before leaving, or Start trip for voice guidance and rain alerts with the screen off.
 - Places live only on your phone. Use **Places > Back up** now and then.

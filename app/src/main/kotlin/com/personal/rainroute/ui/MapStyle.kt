@@ -35,7 +35,10 @@ object MapStyle {
         )
 
     fun build(mapPath: String?, radarTemplate: String?): String {
-        val sources = obj("route" to emptyGeoJson(), "places" to emptyGeoJson(), "target" to emptyGeoJson(), "me" to emptyGeoJson())
+        val sources = obj(
+            "route" to emptyGeoJson(), "places" to emptyGeoJson(), "plan" to emptyGeoJson(),
+            "weather" to emptyGeoJson(), "target" to emptyGeoJson(), "me" to emptyGeoJson(),
+        )
         val layers = arr(obj("id" to "background", "type" to "background", "paint" to obj("background-color" to "#aad3df")))
         if (mapPath == null) {
             layers.getJSONObject(0).put("paint", obj("background-color" to "#e8ecef"))
@@ -66,20 +69,28 @@ object MapStyle {
             sources.put("radar", obj("type" to "raster", "tiles" to arr(radarTemplate), "tileSize" to 256, "maxzoom" to 7, "attribution" to "RainViewer"))
             layers.put(layer("radar", "raster", "radar", paint = obj("raster-opacity" to 0.6)))
         }
-        layers.put(layer("route", "line", "route", paint = obj("line-color" to "#1565c0", "line-width" to 6), layout = obj("line-cap" to "round", "line-join" to "round")))
+        // Pieces of the route carry a rain level: 0 dry, 1 light, 2 moderate, 3 heavy.
+        val rainColour = arr("match", arr("get", "level"), 1, "#fdd835", 2, "#fb8c00", 3, "#d32f2f", "#1565c0")
+        layers.put(layer("route", "line", "route", paint = obj("line-color" to rainColour, "line-width" to 6), layout = obj("line-cap" to "round", "line-join" to "round")))
         fun dot(id: String, color: String, radius: Int) = layers.put(
             layer(id, "circle", id, paint = obj("circle-color" to color, "circle-radius" to radius, "circle-stroke-color" to "#ffffff", "circle-stroke-width" to 2)),
         )
         dot("places", "#2e7d32", 6)
+        dot("plan", "#ef6c00", 7)
+        // The weather location gets a halo so it stands out from saved places.
+        layers.put(layer("weather-halo", "circle", "weather", paint = obj("circle-color" to "#6a1b9a", "circle-opacity" to 0.28, "circle-radius" to 18)))
+        dot("weather", "#6a1b9a", 9)
         dot("target", "#c62828", 9)
         dot("me", "#1e88e5", 8)
-        if (mapPath != null) layers.put(label("saved-names", "places", null, null, 12, 12))
+        layers.put(label("saved-names", "places", null, null, 12, 12))
+        layers.put(label("plan-names", "plan", null, null, 11, 0))
+        layers.put(label("weather-name", "weather", null, null, 12, 0))
         return obj("version" to 8, "glyphs" to "asset://fonts/{fontstack}/{range}.pbf", "sources" to sources, "layers" to layers).toString()
     }
 
-    private fun feature(type: String, coordinates: Any, name: String = "") = obj(
+    private fun feature(type: String, coordinates: Any, name: String = "", level: Int = 0) = obj(
         "type" to "Feature",
-        "properties" to obj("name" to name),
+        "properties" to obj("name" to name, "level" to level),
         "geometry" to obj("type" to type, "coordinates" to coordinates),
     )
 
@@ -88,6 +99,12 @@ object MapStyle {
 
     fun points(items: List<Pair<com.personal.rainroute.core.LatLon, String>>) =
         collection(items.map { feature("Point", arr(it.first.lon, it.first.lat), it.second) })
+
+    fun routeLine(segments: List<com.personal.rainroute.core.RouteSegment>) = collection(
+        segments.map { seg ->
+            feature("LineString", JSONArray().apply { seg.shape.forEach { put(arr(it.lon, it.lat)) } }, "", seg.level.ordinal)
+        },
+    )
 
     fun line(shape: List<com.personal.rainroute.core.LatLon>?) = collection(
         if (shape == null) emptyList()

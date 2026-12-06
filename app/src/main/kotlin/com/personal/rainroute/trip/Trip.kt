@@ -10,6 +10,7 @@ data class TripState(
     val active: Boolean = false,
     val destinationName: String = "",
     val destination: LatLon? = null,
+    val stops: List<LatLon> = emptyList(),
     val route: Route? = null,
     val position: LatLon? = null,
     val progress: Progress? = null,
