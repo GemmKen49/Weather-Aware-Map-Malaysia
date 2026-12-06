@@ -39,7 +39,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.style.TextAlign
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personal.rainroute.core.Geo
 import com.personal.rainroute.core.LatLon
@@ -75,36 +74,22 @@ private fun SearchRow(name: String, detail: String, point: LatLon, me: LatLon?, 
     }
 }
 
-/** Vertical distance ruler on the right edge, like Organic Maps but upright. Labels sit left of the bar. */
+/** Simple distance ruler, like Organic Maps. It sits on the panel, next to the compass. */
 @Composable
 private fun ScaleBar(zoom: Double, lat: Double) {
     val perDp = Geo.metersPerDp(lat, zoom)
     if (perDp.isNaN() || perDp <= 0.0) return
-    val meters = Geo.scaleStep(180.0 * perDp)
-    val bar = (meters / perDp).toFloat().dp
-    val label = 16.dp
-    Row(
-        Modifier.background(Color.White.copy(alpha = 0.78f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val meters = Geo.scaleStep(80.0 * perDp)
+    val width = (meters / perDp).toFloat()
+    Column(
+        Modifier.background(Color.White.copy(alpha = 0.78f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 3.dp),
     ) {
-        // Five labels, top to bottom: full, three quarters, half, a quarter, zero. Each is centred on its tick.
-        Column(Modifier.height(bar + label), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.SpaceBetween) {
-            listOf(1.0, 0.75, 0.5, 0.25, 0.0).forEach { f ->
-                Box(Modifier.height(label), contentAlignment = Alignment.Center) {
-                    Text(Geo.scaleLabel(meters * f), style = MaterialTheme.typography.labelSmall, color = Color.Black, textAlign = TextAlign.End)
-                }
-            }
-        }
-        Canvas(Modifier.padding(start = 3.dp).width(8.dp).height(bar + label)) {
+        Text(Geo.scaleLabel(meters), style = MaterialTheme.typography.labelSmall, color = Color.Black)
+        Canvas(Modifier.width(width.dp).height(6.dp)) {
             val stroke = 2.dp.toPx()
-            val pad = label.toPx() / 2
-            val x = size.width - stroke / 2
-            drawLine(Color.Black, Offset(x, pad), Offset(x, size.height - pad), stroke)
-            for (i in 0..4) {
-                val y = pad + (size.height - 2 * pad) * i / 4f
-                val len = if (i % 2 == 0) size.width else size.width * 0.55f
-                drawLine(Color.Black, Offset(size.width - len, y), Offset(size.width, y), stroke)
-            }
+            drawLine(Color.Black, Offset(0f, size.height), Offset(size.width, size.height), stroke)
+            drawLine(Color.Black, Offset(0f, 0f), Offset(0f, size.height), stroke)
+            drawLine(Color.Black, Offset(size.width, 0f), Offset(size.width, size.height), stroke)
         }
     }
 }
@@ -242,11 +227,6 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
             }
         }
 
-        // Scale bar: right edge, vertically centred. Hidden while routing to keep the map clear.
-        if (!routing && slot == null) {
-            Box(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)) { ScaleBar(vm.mapZoom, vm.mapLat) }
-        }
-
         // Compass on top of whatever panel is showing; the panel sits directly on the bottom bar.
         val note = vm.message ?: trip.message
         val sections = ArrayList<@Composable () -> Unit>()
@@ -336,6 +316,9 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
                     ) { Text("◎ Me") }
                 }
                 Box(Modifier.align(Alignment.BottomCenter)) { MiniCompass(vm.mapBearing) { vm.resetNorth = true } }
+                if (slot == null) {
+                    Box(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp)) { ScaleBar(vm.mapZoom, vm.mapLat) }
+                }
             }
             if (sections.isNotEmpty()) {
                 Surface(

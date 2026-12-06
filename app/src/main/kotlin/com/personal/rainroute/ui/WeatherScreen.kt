@@ -2,6 +2,7 @@ package com.personal.rainroute.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -10,6 +11,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.Color
+import com.personal.rainroute.core.AirQuality
+import com.personal.rainroute.core.Geo
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -62,20 +66,73 @@ private fun Hero(o: Overview) {
         Text(WeatherText.label(c.code), style = MaterialTheme.typography.titleLarge)
         o.days.firstOrNull()?.let { Text("High ${it.max}° · Low ${it.min}°") }
     }
-    Section {
-        Row(Modifier.fillMaxWidth()) {
-            listOf(
-                "Feels like" to "${c.feelsLike}°",
-                "Humidity" to "${c.humidity}%",
-                "Wind" to "${c.windKmh} km/h",
-                "Rain" to "${c.rainMm} mm",
-            ).forEach { (name, value) ->
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(value, style = MaterialTheme.typography.titleMedium)
-                    Text(name, style = MaterialTheme.typography.labelSmall)
+    val today = o.days.firstOrNull()
+    Section("Details") {
+        Stats(
+            buildList {
+                add("Feels like" to "${c.feelsLike}°")
+                add("Humidity" to "${c.humidity}%")
+                add("Wind" to "${c.windKmh} km/h" + (c.windFrom?.let { " from ${Geo.cardinal(it.toDouble())}" } ?: ""))
+                c.gustKmh?.let { add("Gusts" to "$it km/h") }
+                c.windFrom?.let { add("Wind direction" to "$it°") }
+                c.pressureHpa?.let { add("Pressure" to "$it hPa") }
+                c.cloudPercent?.let { add("Cloud cover" to "$it%") }
+                c.visibilityKm?.let { add("Visibility" to if (it >= 10) "${it.toInt()} km" else "%.1f km".format(it)) }
+                c.uvIndex?.let { add("UV now" to "%.0f · %s".format(it, WeatherText.uvLabel(it))) }
+                today?.uvMax?.let { add("UV today (max)" to "%.0f · %s".format(it, WeatherText.uvLabel(it))) }
+                add("Rain now" to "${c.rainMm} mm")
+                today?.rainMm?.let { add("Rain today" to "%.1f mm".format(it)) }
+                today?.sunrise?.let { add("Sunrise" to WeatherText.hour(it)) }
+                today?.sunset?.let { add("Sunset" to WeatherText.hour(it)) }
+            },
+        )
+    }
+    o.air?.let { AirCard(it) }
+}
+
+@Composable
+private fun Stats(items: List<Pair<String, String>>) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        items.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth()) {
+                row.forEach { (name, value) ->
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(value, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+                        Text(name, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
+                    }
                 }
+                repeat(3 - row.size) { Box(Modifier.weight(1f)) }
             }
         }
+    }
+}
+
+private fun aqiColour(level: Int) = listOf(0xFF2E9E4F, 0xFFC9A400, 0xFFF57C00, 0xFFD32F2F, 0xFF8E24AA, 0xFF7B1F2E)[level].let { Color(it) }
+
+@Composable
+private fun AirCard(air: AirQuality) {
+    Section("Air quality") {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("${air.aqi}", fontSize = 44.sp, color = aqiColour(air.level))
+            Column {
+                Text(air.label, style = MaterialTheme.typography.titleMedium, color = aqiColour(air.level))
+                Text(air.advice, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Stats(
+            listOf(
+                "PM2.5" to "%.0f µg/m³".format(air.pm25),
+                "PM10" to "%.0f µg/m³".format(air.pm10),
+                "Ozone" to "%.0f µg/m³".format(air.ozone),
+                "NO₂" to "%.0f µg/m³".format(air.no2),
+                "SO₂" to "%.0f µg/m³".format(air.so2),
+                "CO" to "%.0f µg/m³".format(air.co),
+            ),
+        )
+        Text(
+            "US AQI scale, from a satellite-based model (CAMS via Open-Meteo), not a ground station. Malaysia's official API reading can differ.",
+            style = MaterialTheme.typography.labelSmall,
+        )
     }
 }
 
@@ -90,6 +147,7 @@ private fun Forecasts(o: Overview) {
                     Text(WeatherText.icon(h.code), fontSize = 24.sp)
                     Text("${h.temperature}°", style = MaterialTheme.typography.titleMedium)
                     Text("💧${h.rainChance}%", style = MaterialTheme.typography.labelSmall)
+                    h.windKmh?.let { Text("💨$it", style = MaterialTheme.typography.labelSmall) }
                 }
             }
         }
@@ -98,7 +156,11 @@ private fun Forecasts(o: Overview) {
         o.days.forEach { d ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(WeatherText.day(d.time, now), Modifier.weight(1f))
-                Text("💧${d.rainChance}%", Modifier.width(72.dp), style = MaterialTheme.typography.labelMedium)
+                Text(
+                    "💧${d.rainChance}%" + (d.rainMm?.takeIf { it >= 0.1 }?.let { " · %.0f mm".format(it) } ?: ""),
+                    Modifier.width(110.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                )
                 Text(WeatherText.icon(d.code), Modifier.width(44.dp), fontSize = 22.sp)
                 Text("${d.max}° / ${d.min}°", Modifier.width(84.dp), textAlign = TextAlign.End)
             }

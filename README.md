@@ -26,8 +26,9 @@ For later updates, upload a new `RainRoute.zip`. **The repository becomes an exa
 - The route line turns yellow, orange or red where rain is detected or forecast, after you tap Check rain or during a trip.
 - During a trip you also get a notification for each MET Malaysia warning that names a state ticked on the Weather page.
 - **Weather location**: on the Weather page tap Change to use a saved place, a spot on the map or typed coordinates. It shows as a purple pin on the map (replacing the saved place's green pin), and GPS is used again when you remove it.
+- Weather shows wind direction, gusts, pressure, cloud cover, visibility, UV, rain totals, sunrise and sunset, and air quality (US AQI with pollutants; a model estimate, not a ground station). Air quality is one extra request made with each weather refresh.
 - Tabs, left to right: Compass, Places, Map, Weather, Settings.
-- Search is a button at the top left of the map; tap it to expand and **Minimize** to tuck it away. The scale bar is vertical on the right edge.
+- Search is a button at the top left of the map; tap it to expand and **Minimize** to tuck it away. The scale bar sits on the panel at the bottom right, beside the compass.
 - While a route or trip is active the map shows only the route panel, the compass and the bottom bar. **Hide** shrinks the panel to one line and **Clear** (or **Stop trip**) sits beside it.
 - The compass on the map (bottom centre) sits on top of the panel and turns the map north-up when tapped. The Compass tab can point at north or at your selected destination.
 - Paste coordinates, plus codes or Google Maps links in the search box, or share them to RainRoute from WhatsApp or Maps. Short links (`maps.app.goo.gl`) need internet once.

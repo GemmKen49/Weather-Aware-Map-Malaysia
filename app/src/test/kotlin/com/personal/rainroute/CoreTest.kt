@@ -208,6 +208,29 @@ class CoreTest {
         assertEquals("Thunderstorm", WeatherText.label(o.current.code))
     }
 
+    @Test fun richWeatherAndAirQuality() {
+        val now = 1_796_500_000L
+        val json = """{"current":{"temperature_2m":27.6,"apparent_temperature":32.4,"relative_humidity_2m":81,"precipitation":0.2,"weather_code":3,"wind_speed_10m":5.5,"wind_direction_10m":225,"wind_gusts_10m":18.2,"pressure_msl":1009.6,"cloud_cover":88,"is_day":1},
+          "hourly":{"time":[$now,${now + 3600}],"temperature_2m":[27,28],"precipitation_probability":[10,70],"precipitation":[0.0,1.5],"weather_code":[3,61],"wind_speed_10m":[6.4,9.0],"visibility":[24140.0,10000.0],"uv_index":[7.3,5.0]},
+          "daily":{"time":[$now],"temperature_2m_min":[24],"temperature_2m_max":[33],"precipitation_probability_max":[80],"precipitation_sum":[12.5],"uv_index_max":[11.2],"sunrise":[${now - 3000}],"sunset":[${now + 40000}],"weather_code":[95]}}"""
+        val air = """{"current":{"us_aqi":112,"pm2_5":41.3,"pm10":55.0,"ozone":60.0,"nitrogen_dioxide":14.0,"sulphur_dioxide":6.0,"carbon_monoxide":250.0}}"""
+        val o = WeatherText.parse(json, now, air)
+        assertEquals(225, o.current.windFrom)
+        assertEquals(18, o.current.gustKmh)
+        assertEquals(1010, o.current.pressureHpa)
+        assertEquals(88, o.current.cloudPercent)
+        assertEquals(24.14, o.current.visibilityKm!!, 1e-9)
+        assertEquals(7.3, o.current.uvIndex!!, 1e-9)
+        assertEquals(1.5, o.hours[1].rainMm!!, 1e-9)
+        assertEquals(12.5, o.days[0].rainMm!!, 1e-9)
+        assertEquals(now - 3000, o.days[0].sunrise)
+        assertEquals("Unhealthy for sensitive groups", o.air!!.label)
+        assertEquals("Very high", WeatherText.uvLabel(8.0))
+        assertNull(WeatherText.parseAir("""{"current":{"us_aqi":null}}"""))
+        assertNull(WeatherText.parse(json, now).air)
+        assertTrue(WeatherText.airUrl(LatLon(3.1, 101.6)).contains("us_aqi"))
+    }
+
     @Test fun shareLinksCanBeReadBack() {
         val p = LatLon(3.1177, 101.6774)
         assertPoint(p.lat, p.lon, found(ShareLinks.googleMaps(p)).point)

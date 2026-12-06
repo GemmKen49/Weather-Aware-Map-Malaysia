@@ -80,7 +80,7 @@ class WeatherRepository(context: Context) {
     private fun read(saved: JSONObject, stale: Boolean): Cached<LocalWeather> {
         val point = LatLon(saved.getDouble("lat"), saved.getDouble("lon"))
         val fetched = saved.getLong("at")
-        return Cached(LocalWeather(saved.getString("area"), point, WeatherText.parse(saved.getString("body"), now())), fetched, stale)
+        return Cached(LocalWeather(saved.getString("area"), point, WeatherText.parse(saved.getString("body"), now(), saved.optString("air").ifEmpty { null })), fetched, stale)
     }
 
     /** The saved copy only, for showing something instantly without using data. */
@@ -99,12 +99,15 @@ class WeatherRepository(context: Context) {
         try {
             val body = Net.text(WeatherText.url(point))
             WeatherText.parse(body, now()) // Only keep responses that can be read.
+            // Air quality is a second, optional request: on failure keep the last copy for this place, or show none.
+            val air = runCatching { Net.text(WeatherText.airUrl(point)).takeIf { WeatherText.parseAir(it) != null } }.getOrNull()
+                ?: if (reusable) saved?.optString("air")?.ifEmpty { null } else null
             val knownArea = if (reusable) saved?.optString("area").orEmpty() else ""
             val area = label?.takeIf { it.isNotBlank() }
                 ?: knownArea.takeIf { it.isNotBlank() && it != UNKNOWN_AREA }
                 ?: runCatching { PlaceSearch.parseAreaName(Net.text(PlaceSearch.reverseUrl(point))) }.getOrNull()
                 ?: UNKNOWN_AREA
-            val fresh = JSONObject().put("lat", point.lat).put("lon", point.lon).put("at", now()).put("area", area).put("custom", custom).put("body", body)
+            val fresh = JSONObject().put("lat", point.lat).put("lon", point.lon).put("at", now()).put("area", area).put("custom", custom).put("body", body).put("air", air ?: "")
             val temp = File.createTempFile("overview", ".tmp", dir)
             temp.writeText(fresh.toString())
             if (!temp.renameTo(overviewFile)) temp.delete()
