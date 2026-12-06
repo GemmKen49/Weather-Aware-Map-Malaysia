@@ -162,6 +162,11 @@ class TripService : Service() {
                     Trip.state.update { it.copy(rain = rain) }
                     maybeAlert(route.mode, rain.samples.maxOfOrNull { it.level(rain.checkedAt) } ?: RainLevel.DRY, rain.summary)
                     checkWarnings(settings.states)
+                    state.position?.let { here ->
+                        runCatching { app.weather.local(here) }.getOrNull()?.let {
+                            HazeAlert.check(app, it.value.overview.air, it.value.area, settings.hazeAlerts)
+                        }
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

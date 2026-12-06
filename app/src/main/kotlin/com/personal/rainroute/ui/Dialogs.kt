@@ -135,7 +135,7 @@ fun QuickPickDialog(vm: AppViewModel, slot: Pick) {
                 Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                     if (vm.position != null && (slot == Pick.FROM || slot == Pick.WEATHER)) {
                         Text(
-                            "◎ My location (GPS)",
+                            "My location (GPS)",
                             Modifier.fillMaxWidth().clickable {
                                 if (slot == Pick.FROM) vm.useGpsAsStart() else vm.setWeatherSpot(null, null, null)
                                 vm.cancelPick()

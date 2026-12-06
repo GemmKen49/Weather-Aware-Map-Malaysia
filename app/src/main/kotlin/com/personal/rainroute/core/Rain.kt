@@ -10,7 +10,13 @@ enum class RainLevel { DRY, LIGHT, MODERATE, HEAVY }
 
 data class RoutePoint(val point: LatLon, val alongMeters: Double, val etaEpochSeconds: Long)
 
-data class HourForecast(val time: Long, val millimeters: Double, val probability: Int, val code: Int)
+data class HourForecast(
+    val time: Long, val millimeters: Double, val probability: Int, val code: Int,
+    val temperature: Double? = null, val windKmh: Double? = null,
+)
+
+/** One stop along the planned route, for the "weather along the route" list. */
+data class RouteWeatherLine(val km: Int, val etaEpochSeconds: Long, val level: RainLevel, val temperature: Int?, val windKmh: Int?)
 
 data class RainSample(
     val at: RoutePoint,
@@ -79,7 +85,7 @@ object Rain {
         fun join(values: List<Double>) = values.joinToString(",") { String.format(Locale.US, "%.3f", it) }
         return "https://api.open-meteo.com/v1/forecast?latitude=${join(points.map { it.lat })}" +
             "&longitude=${join(points.map { it.lon })}" +
-            "&hourly=precipitation,precipitation_probability,weather_code&timeformat=unixtime&forecast_days=2"
+            "&hourly=precipitation,precipitation_probability,weather_code,temperature_2m,wind_speed_10m&timeformat=unixtime&forecast_days=2"
     }
 
     /** One list of hours per requested point. A single point returns an object, several an array. */
@@ -92,8 +98,11 @@ object Rain {
             val mm = hourly.getJSONArray("precipitation")
             val probability = hourly.getJSONArray("precipitation_probability")
             val code = hourly.getJSONArray("weather_code")
+            val temperature = hourly.optJSONArray("temperature_2m")
+            val wind = hourly.optJSONArray("wind_speed_10m")
+            fun num(a: JSONArray?, j: Int) = if (a == null || a.isNull(j)) null else a.optDouble(j).takeIf { !it.isNaN() }
             (0 until time.length()).map { j ->
-                HourForecast(time.getLong(j), mm.optDouble(j, 0.0), probability.optInt(j, 0), code.optInt(j, 0))
+                HourForecast(time.getLong(j), mm.optDouble(j, 0.0), probability.optInt(j, 0), code.optInt(j, 0), num(temperature, j), num(wind, j))
             }
         }
     }
@@ -123,6 +132,28 @@ object Rain {
             b > r -> RainLevel.LIGHT
             else -> RainLevel.DRY // grey or beige: very weak echoes
         }
+    }
+
+    /** Rain, temperature and wind at each sample point, in driving order. Distances count from the first sample. */
+    fun alongRoute(samples: List<RainSample>, nowEpochSeconds: Long): List<RouteWeatherLine> {
+        val sorted = samples.sortedBy { it.at.alongMeters }
+        val start = sorted.firstOrNull()?.at?.alongMeters ?: return emptyList()
+        return sorted.map {
+            RouteWeatherLine(
+                ((it.at.alongMeters - start) / 1000).roundToInt(), it.at.etaEpochSeconds, it.level(nowEpochSeconds),
+                it.forecast?.temperature?.roundToInt(), it.forecast?.windKmh?.roundToInt(),
+            )
+        }
+    }
+
+    /** "26–31°, wind up to 24 km/h", or null when the forecast had no temperature or wind. */
+    fun conditions(lines: List<RouteWeatherLine>): String? {
+        val temps = lines.mapNotNull { it.temperature }
+        val winds = lines.mapNotNull { it.windKmh }
+        val parts = ArrayList<String>()
+        if (temps.isNotEmpty()) parts.add(if (temps.min() == temps.max()) "${temps.min()}°" else "${temps.min()}–${temps.max()}°")
+        if (winds.isNotEmpty()) parts.add("wind up to ${winds.max()} km/h")
+        return parts.takeIf { it.isNotEmpty() }?.joinToString(", ")
     }
 
     fun summary(samples: List<RainSample>, nowEpochSeconds: Long): String {

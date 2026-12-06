@@ -39,6 +39,7 @@ private fun now() = System.currentTimeMillis() / 1000
 
 private const val OVERVIEW_TTL = 30 * 60L
 private const val UNKNOWN_AREA = "My location"
+private const val MAX_PLACES = 5
 
 class WeatherRepository(context: Context) {
     private val dir = File(context.filesDir, "weather").apply { mkdirs() }
@@ -72,10 +73,31 @@ class WeatherRepository(context: Context) {
         Cached(MetMalaysia.parseForecast(raw.value, today), raw.fetchedAt, raw.stale)
     }
 
-    private val overviewFile get() = File(dir, "overview.json")
+    /** The last few places looked at, newest first, so recent places still work with no data. */
+    private val overviewsFile get() = File(dir, "overviews.json")
+    private val legacyFile get() = File(dir, "overview.json")
 
-    private fun savedOverview(): JSONObject? =
-        runCatching { JSONObject(overviewFile.readText()) }.getOrNull()
+    private fun savedEntries(): List<JSONObject> {
+        runCatching {
+            val array = org.json.JSONArray(overviewsFile.readText())
+            return (0 until array.length()).map { array.getJSONObject(it) }
+        }
+        return runCatching { listOf(JSONObject(legacyFile.readText())) }.getOrDefault(emptyList())
+    }
+
+    private fun entryPoint(e: JSONObject) = LatLon(e.optDouble("lat"), e.optDouble("lon"))
+
+    private fun savedOverview(): JSONObject? = savedEntries().firstOrNull()
+
+    private fun storeEntry(fresh: JSONObject) {
+        val point = entryPoint(fresh)
+        val others = savedEntries().filter { Geo.distance(entryPoint(it), point) >= 3000 }
+        val array = org.json.JSONArray()
+        (listOf(fresh) + others).take(MAX_PLACES).forEach { array.put(it) }
+        val temp = File.createTempFile("overviews", ".tmp", dir)
+        temp.writeText(array.toString())
+        if (!temp.renameTo(overviewsFile)) temp.delete()
+    }
 
     private fun read(saved: JSONObject, stale: Boolean): Cached<LocalWeather> {
         val point = LatLon(saved.getDouble("lat"), saved.getDouble("lon"))
@@ -89,9 +111,8 @@ class WeatherRepository(context: Context) {
 
     /** [label] names a place the user picked; without it the area name is looked up from the position. */
     suspend fun local(point: LatLon, force: Boolean = false, label: String? = null): Cached<LocalWeather> = withContext(Dispatchers.IO) {
-        val saved = savedOverview()
-        val savedPoint = saved?.let { LatLon(it.optDouble("lat"), it.optDouble("lon")) }
-        val near = savedPoint != null && Geo.distance(savedPoint, point) < 3000
+        val saved = savedEntries().filter { Geo.distance(entryPoint(it), point) < 3000 }.minByOrNull { Geo.distance(entryPoint(it), point) }
+        val near = saved != null
         val custom = label != null
         val reusable = saved != null && near && saved.optBoolean("custom") == custom &&
             (label == null || saved.optString("area") == label)
@@ -108,9 +129,7 @@ class WeatherRepository(context: Context) {
                 ?: runCatching { PlaceSearch.parseAreaName(Net.text(PlaceSearch.reverseUrl(point))) }.getOrNull()
                 ?: UNKNOWN_AREA
             val fresh = JSONObject().put("lat", point.lat).put("lon", point.lon).put("at", now()).put("area", area).put("custom", custom).put("body", body).put("air", air ?: "")
-            val temp = File.createTempFile("overview", ".tmp", dir)
-            temp.writeText(fresh.toString())
-            if (!temp.renameTo(overviewFile)) temp.delete()
+            storeEntry(fresh)
             read(fresh, false)
         } catch (e: java.io.IOException) {
             // A saved copy of a different place would be misleading, so only reuse one for this place.

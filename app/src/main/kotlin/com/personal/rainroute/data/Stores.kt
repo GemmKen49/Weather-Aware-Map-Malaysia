@@ -17,6 +17,7 @@ data class AppSettings(
     val avoidTolls: Boolean = false,
     val useRail: Boolean = false,
     val rainAlerts: Boolean = true,
+    val hazeAlerts: Boolean = true,
     val checkMinutes: Int = 10,
     val voice: Boolean = true,
     val radarOverlay: Boolean = false,
@@ -33,6 +34,7 @@ class SettingsStore(context: Context) {
             avoidTolls = prefs.getBoolean("avoidTolls", d.avoidTolls),
             useRail = prefs.getBoolean("useRail", d.useRail),
             rainAlerts = prefs.getBoolean("rainAlerts", d.rainAlerts),
+            hazeAlerts = prefs.getBoolean("hazeAlerts", d.hazeAlerts),
             checkMinutes = prefs.getInt("checkMinutes", d.checkMinutes),
             voice = prefs.getBoolean("voice", d.voice),
             radarOverlay = prefs.getBoolean("radarOverlay", d.radarOverlay),
@@ -46,6 +48,7 @@ class SettingsStore(context: Context) {
             .putBoolean("avoidTolls", s.avoidTolls)
             .putBoolean("useRail", s.useRail)
             .putBoolean("rainAlerts", s.rainAlerts)
+            .putBoolean("hazeAlerts", s.hazeAlerts)
             .putInt("checkMinutes", s.checkMinutes)
             .putBoolean("voice", s.voice)
             .putBoolean("radarOverlay", s.radarOverlay)

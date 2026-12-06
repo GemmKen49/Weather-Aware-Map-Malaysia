@@ -117,7 +117,7 @@ private fun Root(vm: AppViewModel) {
                     NavigationBarItem(
                         selected = vm.tab == tab,
                         onClick = { vm.tab = tab; vm.message = null },
-                        icon = { Text(tab.icon) },
+                        icon = { GlyphIcon(tab.glyph) },
                         label = { Text(tab.label) },
                     )
                 }

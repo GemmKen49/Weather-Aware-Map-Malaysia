@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import com.personal.rainroute.core.Rain
+import com.personal.rainroute.core.RainLevel
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -57,12 +59,43 @@ fun clock(epochSeconds: Long): String =
 
 @Composable
 private fun RainReport(rain: RouteRain) {
+    var list by remember { mutableStateOf(false) }
+    val lines = remember(rain) { Rain.alongRoute(rain.samples, rain.checkedAt) }
     Text(rain.summary, style = MaterialTheme.typography.titleSmall)
+    Rain.conditions(lines)?.let { Text("Along the route: $it", style = MaterialTheme.typography.bodyMedium) }
     Text(
         (listOf("Checked ${clock(rain.checkedAt)}") + rain.problems).joinToString(" · "),
         style = MaterialTheme.typography.bodySmall,
     )
     Text("Route colour: yellow light rain, orange moderate, red heavy", style = MaterialTheme.typography.labelSmall)
+    if (lines.size > 1) {
+        TextButton(onClick = { list = !list }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Text(if (list) "▾ Hide stops" else "▸ Weather at each stop")
+        }
+        if (list) {
+            lines.forEach { l ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${l.km} km", Modifier.width(52.dp), style = MaterialTheme.typography.labelMedium)
+                    Text(clock(l.etaEpochSeconds), Modifier.width(56.dp), style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        l.level.name.lowercase().replaceFirstChar { it.uppercase() },
+                        Modifier.width(84.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = when (l.level) {
+                            RainLevel.DRY -> MaterialTheme.colorScheme.onSurfaceVariant
+                            RainLevel.LIGHT -> Color(0xFFB28704)
+                            RainLevel.MODERATE -> Color(0xFFE65100)
+                            RainLevel.HEAVY -> Color(0xFFE53935)
+                        },
+                    )
+                    Text(
+                        listOfNotNull(l.temperature?.let { "$it°" }, l.windKmh?.let { "$it km/h" }).joinToString(" · "),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -171,7 +204,7 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
             PickBanner(vm, slot, Modifier.align(Alignment.TopCenter))
         } else if (!routing) {
             if (!vm.searchOpen) {
-                Button(onClick = { vm.searchOpen = true }, Modifier.align(Alignment.TopStart).padding(8.dp)) { Text("🔍 Search") }
+                Button(onClick = { vm.searchOpen = true }, Modifier.align(Alignment.TopStart).padding(8.dp)) { IconLabel(Glyph.SEARCH, "Search") }
             } else {
                 Card(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp)) {
                     Column(Modifier.padding(8.dp)) {
@@ -193,7 +226,7 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
                             }
                             Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
                                 Places.search(vm.places, query, vm.position).take(5).forEach { p ->
-                                    SearchRow("★ ${p.name}", p.category, p.point, vm.position) {
+                                    SearchRow(p.name, p.category, p.point, vm.position) {
                                         vm.select(p.asTarget())
                                         query = ""
                                         vm.searchOffline("")
@@ -203,7 +236,7 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
                                     SearchRow(h.name, h.detail, h.point, vm.position) { choose(h.name, h.point) }
                                 }
                                 vm.onlineHits?.forEach { h ->
-                                    SearchRow("🌐 ${h.name}", h.detail, h.point, vm.position) { choose(h.name, h.point) }
+                                    SearchRow(h.name, h.detail, h.point, vm.position) { choose(h.name, h.point) }
                                 }
                             }
                             vm.searchNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -313,7 +346,7 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
                         onClick = { vm.position?.let { vm.focus = it } },
                         enabled = vm.position != null,
                         modifier = Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp),
-                    ) { Text("◎ Me") }
+                    ) { IconLabel(Glyph.LOCATE, "Me") }
                 }
                 Box(Modifier.align(Alignment.BottomCenter)) { MiniCompass(vm.mapBearing) { vm.resetNorth = true } }
                 if (slot == null) {

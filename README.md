@@ -27,6 +27,13 @@ For later updates, upload a new `RainRoute.zip`. **The repository becomes an exa
 - During a trip you also get a notification for each MET Malaysia warning that names a state ticked on the Weather page.
 - **Weather location**: on the Weather page tap Change to use a saved place, a spot on the map or typed coordinates. It shows as a purple pin on the map (replacing the saved place's green pin), and GPS is used again when you remove it.
 - Weather shows wind direction, gusts, pressure, cloud cover, visibility, UV, rain totals, sunrise and sunset, and air quality (US AQI with pollutants; a model estimate, not a ground station). Air quality is one extra request made with each weather refresh.
+- Weather also has: a "rain soon" line (hourly forecast, not a minute-by-minute nowcast), the last 24 hours of rain, heat index, sunrise/sunset, golden hour and moon phase, MET warnings tagged Flood, Heat, Rain and storms, or Wind and sea, and hourly bars coloured like the route (yellow, orange, red).
+- Haze alerts: a notification when air quality goes above 100. It is checked whenever weather refreshes (app open, a widget on the home screen, or a trip) and can be turned off in Settings.
+- Route panel: "Along the route" shows the temperature and wind range, and "Weather at each stop" lists rain, temperature and wind per sample point.
+- The weather for the last 5 places you looked at is kept, so it still opens offline.
+- Compass tab shows the wind direction and speed, with an arrow for where the wind blows relative to the way the phone points.
+- The home screen widget is resizable. Taller widgets add wind, air quality and UV, then the rain outlook, then the next hours; wider ones show more days (up to 7).
+- Buttons and tabs use flat single-colour icons. The weather condition pictures (sun, cloud) are still emoji.
 - Tabs, left to right: Compass, Places, Map, Weather, Settings.
 - Search is a button at the top left of the map; tap it to expand and **Minimize** to tuck it away. The scale bar sits on the panel at the bottom right, beside the compass.
 - While a route or trip is active the map shows only the route panel, the compass and the bottom bar. **Hide** shrinks the panel to one line and **Clear** (or **Stop trip**) sits beside it.

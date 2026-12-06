@@ -2,6 +2,7 @@ package com.personal.rainroute
 
 import com.personal.rainroute.core.*
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -229,6 +230,68 @@ class CoreTest {
         assertNull(WeatherText.parseAir("""{"current":{"us_aqi":null}}"""))
         assertNull(WeatherText.parse(json, now).air)
         assertTrue(WeatherText.airUrl(LatLon(3.1, 101.6)).contains("us_aqi"))
+    }
+
+    @Test fun heatIndexMoonAndWarningKinds() {
+        val hi = Heat.index(35.0, 60)!!
+        assertTrue(hi in 43.0..47.0)
+        assertEquals("Danger", Heat.label(hi))
+        assertNull(Heat.index(25.0, 80))
+        val newMoon = Moon.at(java.time.Instant.parse("2024-01-11T11:57:00Z").epochSecond)
+        val fullMoon = Moon.at(java.time.Instant.parse("2024-01-25T17:54:00Z").epochSecond)
+        assertTrue(newMoon.illumination < 0.03)
+        assertEquals("New moon", newMoon.name)
+        assertTrue(fullMoon.illumination > 0.97)
+        assertEquals("Full moon", fullMoon.name)
+        assertEquals(WarningKind.FLOOD, Warning("Flood Warning", "Heavy rain", null, null).kind)
+        assertEquals(WarningKind.HEAT, Warning("Hot Weather Warning", "", null, null).kind)
+        assertEquals(WarningKind.RAIN, Warning("Amaran Hujan Lebat", "", null, null).kind)
+        assertEquals(WarningKind.SEA, Warning("Strong winds and rough seas", "", null, null).kind)
+        assertEquals(WarningKind.OTHER, Warning("Notice", "nothing", null, null).kind)
+    }
+
+    @Test fun rainSoonAndWeatherAlongRoute() {
+        val now = 1_796_500_000L
+        fun o(rainNow: Double, vararg hours: HourWeather) = Overview(
+            CurrentWeather(27, 30, 80, 5, rainNow, 3, true), hours.toList(), emptyList(),
+        )
+        val dry = HourWeather(now + 3600, 27, 10, 3, 5, 0.0)
+        val wet = HourWeather(now + 7200, 26, 80, 63, 8, 3.0)
+        assertTrue(WeatherText.rainSoon(o(0.0, dry, wet), now).startsWith("Moderate rain likely around"))
+        assertEquals("No rain expected in the next 3 hours.", WeatherText.rainSoon(o(0.0, dry), now))
+        assertTrue(WeatherText.rainSoon(o(1.0, wet, dry.copy(time = now + 9000)), now).startsWith("Raining now. Looks like it eases around"))
+
+        val json = """{"hourly":{"time":[$now],"precipitation":[0.0],"precipitation_probability":[10],"weather_code":[1],"temperature_2m":[29.4],"wind_speed_10m":[12.2]}}"""
+        val h = Rain.parseForecast(json).single().single()
+        assertEquals(29.4, h.temperature!!, 1e-9)
+        val samples = listOf(0.0, 4000.0, 9000.0).mapIndexed { i, along ->
+            RainSample(RoutePoint(LatLon(3.0, 101.0 + i * 0.01), along, now + i * 600L), null, h.copy(temperature = 28.0 + i * 2, windKmh = 10.0 + i * 5))
+        }
+        val lines = Rain.alongRoute(samples, now)
+        assertEquals(listOf(0, 4, 9), lines.map { it.km })
+        assertEquals("28–32°, wind up to 20 km/h", Rain.conditions(lines))
+        assertNull(Rain.conditions(Rain.alongRoute(listOf(RainSample(samples[0].at, null, null)), now)))
+    }
+
+    @Test fun hazeAlertsOncePerRise() {
+        assertFalse(Haze.shouldAlert(1, 0))
+        assertTrue(Haze.shouldAlert(2, 0))
+        assertFalse(Haze.shouldAlert(2, Haze.nextRemembered(2)))
+        assertTrue(Haze.shouldAlert(3, Haze.nextRemembered(2)))
+        assertFalse(Haze.shouldAlert(2, Haze.nextRemembered(3)))
+        assertTrue(Haze.shouldAlert(2, Haze.nextRemembered(1)))
+    }
+
+    @Test fun rainHistoryIsKept() {
+        val now = 1_796_500_000L
+        val times = (-30..2).map { now + it * 3600L }
+        val json = """{"current":{"temperature_2m":27,"apparent_temperature":30,"weather_code":1},
+          "hourly":{"time":${times},"temperature_2m":${times.map { 27 }},"precipitation_probability":${times.map { 0 }},"weather_code":${times.map { 1 }},"precipitation":${times.map { 0.5 }}},
+          "daily":{"time":[$now],"temperature_2m_min":[24],"temperature_2m_max":[33],"precipitation_probability_max":[10],"weather_code":[1]}}"""
+        val o = WeatherText.parse(json, now)
+        assertEquals(24, o.history.size)
+        assertEquals(12.0, o.history.sumOf { it.millimeters }, 1e-9)
+        assertTrue(WeatherText.url(LatLon(3.1, 101.6)).contains("past_days=1"))
     }
 
     @Test fun shareLinksCanBeReadBack() {

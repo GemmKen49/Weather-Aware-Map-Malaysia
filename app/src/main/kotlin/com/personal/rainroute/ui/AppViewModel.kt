@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.personal.rainroute.App
+import com.personal.rainroute.trip.HazeAlert
 import com.personal.rainroute.core.DayForecast
 import com.personal.rainroute.core.Geo
 import com.personal.rainroute.core.LatLon
@@ -39,8 +40,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
-enum class Tab(val label: String, val icon: String) {
-    COMPASS("Compass", "🧭"), PLACES("Places", "📍"), MAP("Map", "🗺"), WEATHER("Weather", "🌧"), SETTINGS("Settings", "⚙")
+enum class Tab(val label: String, val glyph: Glyph) {
+    COMPASS("Compass", Glyph.COMPASS), PLACES("Places", Glyph.PIN), MAP("Map", Glyph.MAP), WEATHER("Weather", Glyph.CLOUD), SETTINGS("Settings", Glyph.GEAR)
 }
 
 data class Target(
@@ -456,7 +457,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     weatherError = "$label unavailable. Check your connection."
                 }
             }
-            attempt("Local weather", { app.weather.local(point, force, spot?.name) }) { local = it }
+            attempt("Local weather", { app.weather.local(point, force, spot?.name) }) {
+                local = it
+                HazeAlert.check(app, it.value.overview.air, it.value.area, app.settings.load().hazeAlerts)
+            }
             attempt("Warnings", { app.weather.warnings(force) }) { warnings = it }
             attempt("State forecast", { app.weather.forecast(force) }) { forecast = it }
             WeatherWidget.refreshAll(app)

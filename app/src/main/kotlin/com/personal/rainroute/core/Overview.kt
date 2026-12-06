@@ -54,11 +54,15 @@ data class AirQuality(
     )[level]
 }
 
+/** Rain that fell in one past hour (model analysis, not a gauge). */
+data class HourRain(val time: Long, val millimeters: Double)
+
 data class Overview(
     val current: CurrentWeather,
     val hours: List<HourWeather>,
     val days: List<DayWeather>,
     val air: AirQuality? = null,
+    val history: List<HourRain> = emptyList(),
 )
 
 object WeatherText {
@@ -72,7 +76,7 @@ object WeatherText {
             "wind_direction_10m,wind_gusts_10m,pressure_msl,cloud_cover,is_day" +
             "&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,visibility,uv_index" +
             "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,uv_index_max,sunrise,sunset" +
-            "&timezone=Asia%2FKuala_Lumpur&timeformat=unixtime&forecast_days=7"
+            "&timezone=Asia%2FKuala_Lumpur&timeformat=unixtime&forecast_days=7&past_days=1"
 
     fun airUrl(p: LatLon): String =
         "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${f(p.lat)}&longitude=${f(p.lon)}" +
@@ -101,6 +105,8 @@ object WeatherText {
         val hTime = h.getJSONArray("time")
         val indexes = (0 until hTime.length()).filter { hTime.getLong(it) > nowEpochSeconds - 3600 }.take(24)
         val first = indexes.firstOrNull()
+        val history = (0 until hTime.length()).filter { hTime.getLong(it) <= nowEpochSeconds && hTime.getLong(it) > nowEpochSeconds - 24 * 3600 }
+            .map { HourRain(hTime.getLong(it), h.optJSONArray("precipitation").num(it) ?: 0.0) }
         val hours = indexes.map {
             HourWeather(
                 hTime.getLong(it),
@@ -143,7 +149,27 @@ object WeatherText {
             first?.let { h.optJSONArray("visibility").num(it) }?.let { it / 1000.0 },
             first?.let { h.optJSONArray("uv_index").num(it) },
         )
-        return Overview(current, hours, days, parseAir(airJson))
+        return Overview(current, hours, days, parseAir(airJson), history)
+    }
+
+    /**
+     * What the hourly forecast says about the next few hours. Hourly data, so it can't say "in 10 minutes".
+     */
+    fun rainSoon(o: Overview, nowEpochSeconds: Long, lookAheadHours: Int = 3): String {
+        fun wet(h: HourWeather) = Rain.forecastLevel(HourForecast(h.time, h.rainMm ?: 0.0, h.rainChance, h.code)) != RainLevel.DRY
+        val ahead = o.hours.filter { it.time > nowEpochSeconds - 1800 && it.time <= nowEpochSeconds + lookAheadHours * 3600L }
+        val now = o.current.rainMm >= 0.2
+        val firstWet = ahead.firstOrNull { wet(it) }
+        val firstDry = ahead.firstOrNull { !wet(it) }
+        return when {
+            now && firstDry != null -> "Raining now. Looks like it eases around ${hour(firstDry.time)}."
+            now -> "Raining now, and the next $lookAheadHours hours stay wet."
+            firstWet != null -> {
+                val level = Rain.forecastLevel(HourForecast(firstWet.time, firstWet.rainMm ?: 0.0, firstWet.rainChance, firstWet.code))
+                "${level.name.lowercase().replaceFirstChar { it.uppercase() }} rain likely around ${hour(firstWet.time)} (${firstWet.rainChance}% chance)."
+            }
+            else -> "No rain expected in the next $lookAheadHours hours."
+        }
     }
 
     fun uvLabel(uv: Double): String = when {

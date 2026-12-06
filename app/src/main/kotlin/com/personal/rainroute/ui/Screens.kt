@@ -167,6 +167,7 @@ fun SettingsScreen(vm: AppViewModel) {
 
         Text("Trip", style = MaterialTheme.typography.titleLarge)
         Toggle("Rain alerts during trips (uses data)", s.rainAlerts) { vm.update(s.copy(rainAlerts = it)) }
+        Toggle("Haze alerts (air quality above 100)", s.hazeAlerts) { vm.update(s.copy(hazeAlerts = it)) }
         Text("Check every")
         Chips(listOf("5", "10", "15", "30").map { "$it min" }, { it == "${s.checkMinutes} min" }) {
             vm.update(s.copy(checkMinutes = it.substringBefore(' ').toInt()))

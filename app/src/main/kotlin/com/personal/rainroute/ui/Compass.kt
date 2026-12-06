@@ -302,6 +302,22 @@ fun CompassScreen(vm: AppViewModel) {
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
+            vm.local?.value?.overview?.current?.let { w ->
+                w.windFrom?.let { from ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // The arrow shows where the wind is blowing to, relative to the way the phone points.
+                        WindArrow(((from + 180) % 360 - (heading ?: 0.0)).toFloat())
+                        Column {
+                            Text("Wind from ${Geo.cardinal(from.toDouble())} ($from°)", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "${w.windKmh} km/h" + (w.gustKmh?.let { ", gusts $it km/h" } ?: "") +
+                                    if (heading == null) " · arrow points to north-up" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            }
             if (reading.accuracy < SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM) {
                 Text("Low accuracy. Move the phone in a figure 8, away from metal and magnets.", color = MaterialTheme.colorScheme.error)
             }
@@ -320,6 +336,23 @@ fun CompassScreen(vm: AppViewModel) {
                     drawDial(Offset(size.width / 2, size.height), size.width / 2, turn, measurer, true, arrow)
                 }
             }
+        }
+    }
+}
+
+/** Small arrow for the direction the wind blows towards; 0 degrees points up the screen. */
+@Composable
+private fun WindArrow(degrees: Float) {
+    val colour = MaterialTheme.colorScheme.primary
+    Canvas(Modifier.width(40.dp).height(40.dp)) {
+        val c = Offset(size.width / 2, size.height / 2)
+        val r = size.minDimension / 2 - 2.dp.toPx()
+        drawCircle(colour.copy(alpha = 0.25f), r, c, style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
+        androidx.compose.ui.graphics.drawscope.rotate(degrees, c) {
+            val w = 2.5.dp.toPx()
+            drawLine(colour, Offset(c.x, c.y + r * 0.7f), Offset(c.x, c.y - r * 0.7f), w, androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(colour, Offset(c.x, c.y - r * 0.7f), Offset(c.x - r * 0.38f, c.y - r * 0.2f), w, androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(colour, Offset(c.x, c.y - r * 0.7f), Offset(c.x + r * 0.38f, c.y - r * 0.2f), w, androidx.compose.ui.graphics.StrokeCap.Round)
         }
     }
 }

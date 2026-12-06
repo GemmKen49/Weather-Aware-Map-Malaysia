@@ -1,6 +1,20 @@
 package com.personal.rainroute.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Surface
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import com.personal.rainroute.core.DayWeather
+import com.personal.rainroute.core.HourForecast
+import com.personal.rainroute.core.HourRain
+import com.personal.rainroute.core.Heat
+import com.personal.rainroute.core.Moon
+import com.personal.rainroute.core.Rain
+import com.personal.rainroute.core.RainLevel
+import com.personal.rainroute.core.WarningKind
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,6 +79,15 @@ private fun Hero(o: Overview) {
         Text("${c.temperature}°", fontSize = 80.sp, lineHeight = 92.sp)
         Text(WeatherText.label(c.code), style = MaterialTheme.typography.titleLarge)
         o.days.firstOrNull()?.let { Text("High ${it.max}° · Low ${it.min}°") }
+        Text(
+            WeatherText.rainSoon(o, System.currentTimeMillis() / 1000),
+            Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+        )
+        Text("Hourly forecast, not a minute-by-minute nowcast.", style = MaterialTheme.typography.labelSmall)
+    }
+    val heat = Heat.index(c.temperature.toDouble(), c.humidity)?.takeIf { it >= 27 }
+    if (heat != null && heat >= 41) {
+        Text("Heat index ${heat.toInt()}° (${Heat.label(heat)}). Drink water and rest in the shade.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)
     }
     val today = o.days.firstOrNull()
     Section("Details") {
@@ -72,6 +95,7 @@ private fun Hero(o: Overview) {
             buildList {
                 add("Feels like" to "${c.feelsLike}°")
                 add("Humidity" to "${c.humidity}%")
+                heat?.let { add("Heat index" to "%.0f° · %s".format(it, Heat.label(it))) }
                 add("Wind" to "${c.windKmh} km/h" + (c.windFrom?.let { " from ${Geo.cardinal(it.toDouble())}" } ?: ""))
                 c.gustKmh?.let { add("Gusts" to "$it km/h") }
                 c.windFrom?.let { add("Wind direction" to "$it°") }
@@ -82,12 +106,70 @@ private fun Hero(o: Overview) {
                 today?.uvMax?.let { add("UV today (max)" to "%.0f · %s".format(it, WeatherText.uvLabel(it))) }
                 add("Rain now" to "${c.rainMm} mm")
                 today?.rainMm?.let { add("Rain today" to "%.1f mm".format(it)) }
-                today?.sunrise?.let { add("Sunrise" to WeatherText.hour(it)) }
-                today?.sunset?.let { add("Sunset" to WeatherText.hour(it)) }
             },
         )
     }
     o.air?.let { AirCard(it) }
+    SunAndMoon(today)
+}
+
+@Composable
+private fun SunAndMoon(today: DayWeather?) {
+    val moon = Moon.at(System.currentTimeMillis() / 1000)
+    Section("Sun and moon") {
+        Stats(
+            buildList {
+                today?.sunrise?.let { add("Sunrise" to WeatherText.hour(it)) }
+                today?.sunset?.let { add("Sunset" to WeatherText.hour(it)) }
+                add("Moon" to "${moon.name} · ${(moon.illumination * 100).toInt()}%")
+            },
+        )
+        val rise = today?.sunrise
+        val set = today?.sunset
+        if (rise != null && set != null) {
+            Text(
+                "Golden hour ${WeatherText.hour(rise)}–${WeatherText.hour(rise + 3600)} and ${WeatherText.hour(set - 3600)}–${WeatherText.hour(set)}",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RainHistory(history: List<HourRain>) {
+    if (history.isEmpty()) return
+    val total = history.sumOf { it.millimeters }
+    val bar = MaterialTheme.colorScheme.primary
+    val axis = MaterialTheme.colorScheme.outline
+    Section("Rain, last 24 hours") {
+        Text(
+            if (total < 0.05) "No rain recorded" else "%.1f mm in total, heaviest hour %.1f mm".format(total, history.maxOf { it.millimeters }),
+            style = MaterialTheme.typography.titleSmall,
+        )
+        val top = maxOf(history.maxOf { it.millimeters }, 2.0).toFloat()
+        Canvas(Modifier.fillMaxWidth().height(70.dp)) {
+            val slot = size.width / history.size
+            history.forEachIndexed { i, h ->
+                val height = size.height * (h.millimeters.toFloat() / top)
+                if (height > 0.5f) {
+                    drawRect(bar, Offset(i * slot + slot * 0.15f, size.height - height), Size(slot * 0.7f, height))
+                }
+            }
+            drawLine(axis, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("24 h ago", style = MaterialTheme.typography.labelSmall)
+            Text("now", style = MaterialTheme.typography.labelSmall)
+        }
+        Text("Model estimate for this spot, not a rain gauge.", style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+private fun rainColour(level: RainLevel): Color? = when (level) {
+    RainLevel.DRY -> null
+    RainLevel.LIGHT -> Color(0xFFFFC107)
+    RainLevel.MODERATE -> Color(0xFFFF9800)
+    RainLevel.HEAVY -> Color(0xFFE53935)
 }
 
 @Composable
@@ -146,8 +228,22 @@ private fun Forecasts(o: Overview) {
                     Text(WeatherText.hour(h.time), style = MaterialTheme.typography.labelMedium)
                     Text(WeatherText.icon(h.code), fontSize = 24.sp)
                     Text("${h.temperature}°", style = MaterialTheme.typography.titleMedium)
-                    Text("💧${h.rainChance}%", style = MaterialTheme.typography.labelSmall)
-                    h.windKmh?.let { Text("💨$it", style = MaterialTheme.typography.labelSmall) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        GlyphIcon(Glyph.DROP, size = 11.dp)
+                        Text("${h.rainChance}%", style = MaterialTheme.typography.labelSmall)
+                    }
+                    h.windKmh?.let {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            GlyphIcon(Glyph.WIND, size = 11.dp)
+                            Text("$it", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    // Same colours as the route: yellow light, orange moderate, red heavy.
+                    val level = Rain.forecastLevel(HourForecast(h.time, h.rainMm ?: 0.0, h.rainChance, h.code))
+                    Box(
+                        Modifier.width(26.dp).height(4.dp)
+                            .background(rainColour(level) ?: MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(2.dp)),
+                    )
                 }
             }
         }
@@ -156,16 +252,26 @@ private fun Forecasts(o: Overview) {
         o.days.forEach { d ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(WeatherText.day(d.time, now), Modifier.weight(1f))
-                Text(
-                    "💧${d.rainChance}%" + (d.rainMm?.takeIf { it >= 0.1 }?.let { " · %.0f mm".format(it) } ?: ""),
-                    Modifier.width(110.dp),
-                    style = MaterialTheme.typography.labelMedium,
-                )
+                Row(Modifier.width(110.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GlyphIcon(Glyph.DROP, size = 12.dp)
+                    Text(
+                        "${d.rainChance}%" + (d.rainMm?.takeIf { it >= 0.1 }?.let { " · %.0f mm".format(it) } ?: ""),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
                 Text(WeatherText.icon(d.code), Modifier.width(44.dp), fontSize = 22.sp)
                 Text("${d.max}° / ${d.min}°", Modifier.width(84.dp), textAlign = TextAlign.End)
             }
         }
     }
+}
+
+private fun kindColour(kind: WarningKind) = when (kind) {
+    WarningKind.FLOOD -> Color(0xFF1565C0)
+    WarningKind.HEAT -> Color(0xFFD84315)
+    WarningKind.RAIN -> Color(0xFF5E35B1)
+    WarningKind.SEA -> Color(0xFF00796B)
+    WarningKind.OTHER -> Color(0xFF616161)
 }
 
 @Composable
@@ -177,7 +283,13 @@ private fun WarningCard(warning: Warning) {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("⚠️ ${warning.title}", style = MaterialTheme.typography.titleSmall)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlyphIcon(Glyph.WARNING, size = 18.dp)
+                Surface(color = kindColour(warning.kind), shape = RoundedCornerShape(50)) {
+                    Text(warning.kind.label, Modifier.padding(horizontal = 10.dp, vertical = 2.dp), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            Text(warning.title, style = MaterialTheme.typography.titleSmall)
             Text(warning.states.joinToString(", "), style = MaterialTheme.typography.bodySmall)
             if (open) Text(warning.text, style = MaterialTheme.typography.bodyMedium)
             val until = warning.validTo?.let { "Until ${clock(it)} · " }.orEmpty()
@@ -251,7 +363,7 @@ fun WeatherScreen(vm: AppViewModel) {
         vm.warnings?.let { cached ->
             val relevant = cached.value.filter { w -> w.states.any { it in mine } }
             if (relevant.isEmpty()) {
-                Text("✓ No MET warnings for your states" + if (cached.stale) " (saved copy)" else "", style = MaterialTheme.typography.bodyMedium)
+                IconLabel(Glyph.CHECK, "No MET warnings for your states" + if (cached.stale) " (saved copy)" else "")
             } else {
                 relevant.forEach { WarningCard(it) }
             }
@@ -259,6 +371,7 @@ fun WeatherScreen(vm: AppViewModel) {
 
         if (local == null) Text("No weather saved yet.") else {
             Hero(local.value.overview)
+            RainHistory(local.value.overview.history)
             Forecasts(local.value.overview)
         }
 

@@ -4,7 +4,12 @@ import org.json.JSONArray
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 
+enum class WarningKind(val label: String) { FLOOD("Flood"), HEAT("Heat"), RAIN("Rain and storms"), SEA("Wind and sea"), OTHER("Weather") }
+
 data class Warning(val title: String, val text: String, val validFrom: Long?, val validTo: Long?) {
+    /** Judged from the title first, since the body often mentions several hazards. */
+    val kind: WarningKind get() = MetMalaysia.kindOf(title).takeIf { it != WarningKind.OTHER } ?: MetMalaysia.kindOf(text)
+
     val states: List<String> get() = MetMalaysia.statesIn("$title $text")
 
     /** Stable identity, so a warning is announced only once. */
@@ -31,6 +36,18 @@ object MetMalaysia {
         "Negeri Sembilan", "Melaka", "Johor", "Pahang", "Terengganu", "Kelantan",
     )
     private val ALIASES = mapOf("Pulau Pinang" to listOf("Penang"), "Melaka" to listOf("Malacca"))
+
+    fun kindOf(text: String): WarningKind {
+        val t = text.lowercase()
+        fun has(vararg words: String) = words.any { it in t }
+        return when {
+            has("flood", "banjir") -> WarningKind.FLOOD
+            has("heat", "panas", "hot weather") -> WarningKind.HEAT
+            has("rain", "hujan", "thunderstorm", "ribut") -> WarningKind.RAIN
+            has("wind", "angin", "sea", "laut", "gelora", "wave", "ombak") -> WarningKind.SEA
+            else -> WarningKind.OTHER
+        }
+    }
 
     fun statesIn(text: String): List<String> = PENINSULA_STATES.filter { state ->
         (listOf(state) + ALIASES[state].orEmpty()).any { text.contains(it, ignoreCase = true) }
