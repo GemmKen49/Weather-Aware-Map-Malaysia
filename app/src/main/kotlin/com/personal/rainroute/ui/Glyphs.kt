@@ -27,11 +27,11 @@ fun GlyphIcon(glyph: Glyph, modifier: Modifier = Modifier, size: Dp = 22.dp, tin
     Canvas(modifier.size(size)) {
         val u = this.size.minDimension / 24f // everything below is drawn on a 24 x 24 grid
         val stroke = Stroke(width = 1.8f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        draw(glyph, u, tint, stroke)
+        drawGlyph(glyph, u, tint, stroke)
     }
 }
 
-private fun DrawScope.draw(glyph: Glyph, u: Float, c: Color, stroke: Stroke) {
+private fun DrawScope.drawGlyph(glyph: Glyph, u: Float, c: Color, stroke: Stroke) {
     fun p(x: Float, y: Float) = Offset(x * u, y * u)
     fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(c, p(x1, y1), p(x2, y2), stroke.width, StrokeCap.Round)
     fun path(build: Path.() -> Unit, fill: Boolean = false) =

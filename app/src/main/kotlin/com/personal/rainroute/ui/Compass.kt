@@ -348,7 +348,7 @@ private fun WindArrow(degrees: Float) {
         val c = Offset(size.width / 2, size.height / 2)
         val r = size.minDimension / 2 - 2.dp.toPx()
         drawCircle(colour.copy(alpha = 0.25f), r, c, style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
-        androidx.compose.ui.graphics.drawscope.rotate(degrees, c) {
+        rotate(degrees, c) {
             val w = 2.5.dp.toPx()
             drawLine(colour, Offset(c.x, c.y + r * 0.7f), Offset(c.x, c.y - r * 0.7f), w, androidx.compose.ui.graphics.StrokeCap.Round)
             drawLine(colour, Offset(c.x, c.y - r * 0.7f), Offset(c.x - r * 0.38f, c.y - r * 0.2f), w, androidx.compose.ui.graphics.StrokeCap.Round)
