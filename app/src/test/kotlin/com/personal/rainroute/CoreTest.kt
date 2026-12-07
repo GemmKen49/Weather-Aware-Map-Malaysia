@@ -282,6 +282,52 @@ class CoreTest {
         assertTrue(Haze.shouldAlert(2, Haze.nextRemembered(1)))
     }
 
+    @Test fun detailHelpers() {
+        assertEquals(WeatherText.SkyKind.CLEAR, WeatherText.sky(1))
+        assertEquals(WeatherText.SkyKind.RAIN, WeatherText.sky(81))
+        assertEquals(WeatherText.SkyKind.STORM, WeatherText.sky(95))
+        assertEquals(WeatherText.SkyKind.FOG, WeatherText.sky(45))
+        assertEquals("Gentle breeze", WeatherText.beaufort(15.0))
+        assertEquals("12 h 07 min", WeatherText.duration(12 * 3600 + 7 * 60L))
+        assertEquals("Poor, hazy", WeatherText.visibilityLabel(2.0))
+        assertEquals("Very humid", WeatherText.humidityLabel(90))
+        fun hours(vararg p: Int) = p.mapIndexed { i, v -> HourWeather(i * 3600L, 27, 0, 1, pressureHpa = v) }
+        assertEquals("Falling", WeatherText.pressureTrend(hours(1010, 1010, 1009, 1009, 1008, 1008, 1007)))
+        assertEquals("Rising", WeatherText.pressureTrend(hours(1008, 1008, 1009, 1009, 1010, 1010, 1011)))
+        assertEquals("Steady", WeatherText.pressureTrend(hours(1010, 1010, 1010)))
+        assertEquals(0.5, Sun.progress(100, 300, 200)!!, 1e-9)
+        assertNull(Sun.progress(100, 300, 400))
+        val from = java.time.Instant.parse("2024-01-12T00:00:00Z").epochSecond
+        val full = Moon.next(from, true)!!
+        val new = Moon.next(from, false)!!
+        assertTrue(Math.abs(full - java.time.Instant.parse("2024-01-25T17:54:00Z").epochSecond) < 24 * 3600)
+        assertTrue(Math.abs(new - java.time.Instant.parse("2024-02-09T22:59:00Z").epochSecond) < 24 * 3600)
+    }
+
+    @Test fun hourlyDetailsAndAirForecast() {
+        val now = 1_796_500_000L
+        val t = listOf(now, now + 3600)
+        fun arr(a: Number, b: Number) = "[$a,$b]"
+        val json = """{"current":{"temperature_2m":27,"apparent_temperature":30,"weather_code":1},
+          "hourly":{"time":$t,"temperature_2m":${arr(27,28)},"precipitation_probability":${arr(0,0)},"weather_code":${arr(1,1)},
+            "relative_humidity_2m":${arr(80,75)},"apparent_temperature":${arr(31,32)},"pressure_msl":${arr(1010,1009)},"cloud_cover":${arr(40,50)},
+            "wind_gusts_10m":${arr(20,25)},"wind_direction_10m":${arr(90,100)},"visibility":${arr(20000,8000)},"uv_index":${arr(5,6)}},
+          "daily":{"time":[$now],"temperature_2m_min":[24],"temperature_2m_max":[33],"precipitation_probability_max":[10],"weather_code":[1]}}"""
+        val air = """{"current":{"us_aqi":60,"pm2_5":10.0},"hourly":{"time":[${now - 7200},$now,${now + 3600}],"us_aqi":[40,60,null]}}"""
+        val o = WeatherText.parse(json, now, air)
+        val h = o.hours[1]
+        assertEquals(32, h.feelsLike)
+        assertEquals(75, h.humidity)
+        assertEquals(1009, h.pressureHpa)
+        assertEquals(50, h.cloudPercent)
+        assertEquals(8.0, h.visibilityKm!!, 1e-9)
+        assertEquals(6.0, h.uvIndex!!, 1e-9)
+        assertEquals(25, h.gustKmh)
+        assertEquals(100, h.windFrom)
+        assertEquals(listOf(60), o.air!!.hourly.map { it.aqi })
+        assertTrue(WeatherText.airUrl(LatLon(3.1, 101.6)).contains("hourly=us_aqi"))
+    }
+
     @Test fun rainHistoryIsKept() {
         val now = 1_796_500_000L
         val times = (-30..2).map { now + it * 3600L }

@@ -30,6 +30,7 @@ import com.personal.rainroute.data.OfflineKind
 import com.personal.rainroute.data.RouteRain
 import com.personal.rainroute.trip.Trip
 import com.personal.rainroute.trip.TripState
+import com.personal.rainroute.data.WidgetStyle
 import com.personal.rainroute.widget.WeatherWidget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -81,6 +82,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var shareFor by mutableStateOf<Target?>(null)
     var infoMinimized by mutableStateOf(false)
     var routeMinimized by mutableStateOf(false)
+    /** The weather detail whose full page is open, if any. */
+    var detail by mutableStateOf<DetailKind?>(null)
+    var widgetStyle by mutableStateOf(app.widgetStyle.load())
     var searchOpen by mutableStateOf(false)
     var weatherSpot by mutableStateOf(app.memory.weatherSpot())
         private set
@@ -154,6 +158,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 message = e.message ?: e.javaClass.simpleName
             }
         }
+    }
+
+    fun updateWidget(new: WidgetStyle) {
+        widgetStyle = new
+        app.widgetStyle.save(new)
+        WeatherWidget.refreshAll(app)
     }
 
     fun update(new: AppSettings) {

@@ -21,6 +21,7 @@ data class AppSettings(
     val checkMinutes: Int = 10,
     val voice: Boolean = true,
     val radarOverlay: Boolean = false,
+    val weatherAnimation: Boolean = true,
     val states: Set<String> = setOf("Selangor", "Kuala Lumpur"),
 )
 
@@ -38,6 +39,7 @@ class SettingsStore(context: Context) {
             checkMinutes = prefs.getInt("checkMinutes", d.checkMinutes),
             voice = prefs.getBoolean("voice", d.voice),
             radarOverlay = prefs.getBoolean("radarOverlay", d.radarOverlay),
+            weatherAnimation = prefs.getBoolean("weatherAnimation", d.weatherAnimation),
             states = prefs.getStringSet("states", null)?.toSet() ?: d.states,
         )
     }
@@ -52,6 +54,7 @@ class SettingsStore(context: Context) {
             .putInt("checkMinutes", s.checkMinutes)
             .putBoolean("voice", s.voice)
             .putBoolean("radarOverlay", s.radarOverlay)
+            .putBoolean("weatherAnimation", s.weatherAnimation)
             .putStringSet("states", s.states)
             .apply()
     }

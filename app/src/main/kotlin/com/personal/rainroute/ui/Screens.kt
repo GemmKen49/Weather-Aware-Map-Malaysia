@@ -1,5 +1,15 @@
 package com.personal.rainroute.ui
 
+import com.personal.rainroute.data.WidgetTextSize
+import com.personal.rainroute.data.WidgetTheme
+import com.personal.rainroute.data.WidgetStyle
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
@@ -175,6 +185,61 @@ fun SettingsScreen(vm: AppViewModel) {
         Toggle("Voice guidance", s.voice) { vm.update(s.copy(voice = it)) }
         Toggle("Avoid tolls (car and motorcycle)", s.avoidTolls) { vm.update(s.copy(avoidTolls = it)) }
         Toggle("Radar layer on map (uses data)", s.radarOverlay) { vm.update(s.copy(radarOverlay = it)) }
+        Toggle("Weather animation behind the weather page", s.weatherAnimation) { vm.update(s.copy(weatherAnimation = it)) }
         Text("Weather data downloaded this session: ${Net.received.get() / 1024} KB (map radar layer not counted)", style = MaterialTheme.typography.bodySmall)
+
+        Text("Home screen widget", style = MaterialTheme.typography.titleLarge)
+        val w = vm.widgetStyle
+        WidgetPreview(w)
+        Text("Colours")
+        Chips(WidgetTheme.entries.map { it.label }, { it == w.theme.label }) { pick ->
+            vm.updateWidget(w.copy(theme = WidgetTheme.entries.first { it.label == pick }))
+        }
+        Text("Text size")
+        Chips(WidgetTextSize.entries.map { it.label }, { it == w.textSize.label }) { pick ->
+            vm.updateWidget(w.copy(textSize = WidgetTextSize.entries.first { it.label == pick }))
+        }
+        Toggle("Place name and update time", w.showPlace) { vm.updateWidget(w.copy(showPlace = it)) }
+        Toggle("Wind", w.showWind) { vm.updateWidget(w.copy(showWind = it)) }
+        Toggle("Air quality", w.showAir) { vm.updateWidget(w.copy(showAir = it)) }
+        Toggle("UV index", w.showUv) { vm.updateWidget(w.copy(showUv = it)) }
+        Toggle("Rain outlook", w.showOutlook) { vm.updateWidget(w.copy(showOutlook = it)) }
+        Toggle("Next hours", w.showHours) { vm.updateWidget(w.copy(showHours = it)) }
+        Toggle("Daily forecast", w.showDays) { vm.updateWidget(w.copy(showDays = it)) }
+        Text("Most days to show when the widget is wide")
+        Chips((3..7).map { "$it" }, { it == "${w.maxDays}" }) { vm.updateWidget(w.copy(maxDays = it.toInt())) }
+        Text(
+            "Resize the widget on your home screen: taller shows wind and air, then the rain outlook, then the next hours. Wider shows more days.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+/** A small stand-in for the widget, drawn with the chosen colours and sections. */
+@Composable
+private fun WidgetPreview(w: WidgetStyle) {
+    val t = w.theme
+    val f = w.textSize.factor
+    val main = Color(t.text)
+    val soft = Color(t.subText)
+    Box(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+            .background(Brush.verticalGradient(listOf(Color(t.top), Color(t.bottom)))).padding(14.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (w.showPlace) Text("Kuala Lumpur · 09:12", color = soft, fontSize = (12 * f).sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("27°", color = main, fontSize = (38 * f).sp)
+                Column {
+                    Text("Partly cloudy", color = main, fontSize = (15 * f).sp)
+                    Text("Feels 31° · rain 40% next 6 h", color = soft, fontSize = (12 * f).sp)
+                }
+            }
+            val info = listOfNotNull("Wind 12 km/h from SW".takeIf { w.showWind }, "AQI 64".takeIf { w.showAir }, "UV 7".takeIf { w.showUv })
+            if (info.isNotEmpty()) Text(info.joinToString(" · "), color = soft, fontSize = (12 * f).sp)
+            if (w.showOutlook) Text("Light rain likely around 15:00 (60% chance).", color = main, fontSize = (13 * f).sp)
+            if (w.showHours) Text("10:00 27°   11:00 28°   12:00 29°   13:00 29°", color = main, fontSize = (12 * f).sp)
+            if (w.showDays) Text(listOf("Today", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").take(w.maxDays).joinToString("   "), color = main, fontSize = (12 * f).sp)
+        }
     }
 }

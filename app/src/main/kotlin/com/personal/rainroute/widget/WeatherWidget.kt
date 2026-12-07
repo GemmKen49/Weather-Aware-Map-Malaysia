@@ -87,13 +87,35 @@ class WeatherWidget : AppWidgetProvider() {
             )
             fun show(id: Int, visible: Boolean) = views.setViewVisibility(id, if (visible) View.VISIBLE else View.GONE)
 
-            val showDays = heightDp >= 90
-            val showInfo = heightDp >= 130
-            val showSoon = heightDp >= 170
-            val showHours = heightDp >= 230
-            val dayCount = ((widthDp - 28) / 62).coerceIn(3, 7)
+            val style = app.widgetStyle.load()
+            val infoParts = listOfNotNull("wind".takeIf { style.showWind }, "air".takeIf { style.showAir }, "uv".takeIf { style.showUv })
+            val showDays = heightDp >= 90 && style.showDays
+            val showInfo = heightDp >= 130 && infoParts.isNotEmpty()
+            val showSoon = heightDp >= 170 && style.showOutlook
+            val showHours = heightDp >= 230 && style.showHours
+            val dayCount = ((widthDp - 28) / 62).coerceIn(3, style.maxDays)
             val hourCount = ((widthDp - 28) / 52).coerceIn(3, 6)
-            views.setTextViewTextSize(R.id.widget_temp, TypedValue.COMPLEX_UNIT_SP, if (heightDp < 90) 28f else if (heightDp < 170) 36f else 46f)
+            val theme = style.theme
+            views.setInt(R.id.widget_root, "setBackgroundResource", theme.background)
+            val scale = style.textSize.factor
+            val tempSize = if (heightDp < 90) 28f else if (heightDp < 170) 36f else 46f
+            // Main text uses the theme's text colour and the small print its softer one.
+            listOf(
+                R.id.widget_temp to tempSize, R.id.widget_icon to 28f, R.id.widget_condition to 15f, R.id.widget_soon to 13f,
+            ).forEach { (id, size) ->
+                views.setTextColor(id, theme.text.toInt())
+                views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_SP, size * scale)
+            }
+            listOf(R.id.widget_place to 12f, R.id.widget_detail to 12f, R.id.widget_info to 12f).forEach { (id, size) ->
+                views.setTextColor(id, theme.subText.toInt())
+                views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_SP, size * scale)
+            }
+            (listOf(R.id.widget_day1, R.id.widget_day2, R.id.widget_day3, R.id.widget_day4, R.id.widget_day5, R.id.widget_day6, R.id.widget_day7) +
+                listOf(R.id.widget_hour1, R.id.widget_hour2, R.id.widget_hour3, R.id.widget_hour4, R.id.widget_hour5, R.id.widget_hour6)).forEach {
+                views.setTextColor(it, theme.text.toInt())
+                views.setTextViewTextSize(it, TypedValue.COMPLEX_UNIT_SP, 12f * scale)
+            }
+            show(R.id.widget_place, style.showPlace)
             show(R.id.widget_days, showDays)
             show(R.id.widget_info, showInfo && data != null)
             show(R.id.widget_soon, showSoon && data != null)
@@ -126,9 +148,9 @@ class WeatherWidget : AppWidgetProvider() {
             views.setTextViewText(
                 R.id.widget_info,
                 listOfNotNull(
-                    "Wind ${c.windKmh} km/h" + (c.windFrom?.let { " from ${Geo.cardinal(it.toDouble())}" } ?: ""),
-                    o.air?.let { "AQI ${it.aqi}" },
-                    c.uvIndex?.let { "UV ${it.roundToInt()}" },
+                    ("Wind ${c.windKmh} km/h" + (c.windFrom?.let { " from ${Geo.cardinal(it.toDouble())}" } ?: "")).takeIf { style.showWind },
+                    o.air?.let { "AQI ${it.aqi}" }.takeIf { style.showAir },
+                    c.uvIndex?.let { "UV ${it.roundToInt()}" }.takeIf { style.showUv },
                 ).joinToString(" · "),
             )
             views.setTextViewText(R.id.widget_soon, WeatherText.rainSoon(o, now))

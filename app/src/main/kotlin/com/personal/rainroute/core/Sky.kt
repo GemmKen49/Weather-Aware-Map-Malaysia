@@ -52,6 +52,18 @@ object Moon {
         }
         return MoonPhase((1 - cos(2 * PI * phase)) / 2, name, age)
     }
+
+    /** Epoch seconds of the next full moon (or new moon), found by stepping hourly for up to a month. */
+    fun next(fromEpochSeconds: Long, full: Boolean): Long? {
+        val target = if (full) SYNODIC_DAYS / 2 else 0.0
+        fun signed(t: Long): Double = (((at(t).ageDays - target + SYNODIC_DAYS / 2) % SYNODIC_DAYS + SYNODIC_DAYS) % SYNODIC_DAYS) - SYNODIC_DAYS / 2
+        var t = fromEpochSeconds
+        repeat(32 * 24) {
+            if (signed(t) < 0 && signed(t + 3600) >= 0) return t + 3600
+            t += 3600
+        }
+        return null
+    }
 }
 
 /** When to warn about haze: once per rise into unhealthy air (US AQI above 100), and again only if it gets worse. */
@@ -62,4 +74,10 @@ object Haze {
 
     /** Unhealthy levels are remembered; anything better resets, so the next rise alerts again. */
     fun nextRemembered(level: Int): Int = if (level < UNHEALTHY_LEVEL) 0 else level
+}
+
+object Sun {
+    /** How far through the daylight the sun is, 0 at sunrise and 1 at sunset; null at night. */
+    fun progress(sunrise: Long, sunset: Long, now: Long): Double? =
+        if (sunset <= sunrise || now < sunrise || now > sunset) null else (now - sunrise).toDouble() / (sunset - sunrise)
 }

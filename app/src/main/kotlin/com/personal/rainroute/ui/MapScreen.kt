@@ -8,6 +8,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import com.personal.rainroute.core.Rain
 import com.personal.rainroute.core.RainLevel
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -204,7 +208,13 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
             PickBanner(vm, slot, Modifier.align(Alignment.TopCenter))
         } else if (!routing) {
             if (!vm.searchOpen) {
-                Button(onClick = { vm.searchOpen = true }, Modifier.align(Alignment.TopStart).padding(8.dp)) { IconLabel(Glyph.SEARCH, "Search") }
+                Box(
+                    Modifier.align(Alignment.TopStart).padding(10.dp).size(44.dp)
+                        .shadow(4.dp, CircleShape).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .clickable(onClickLabel = "Search") { vm.searchOpen = true },
+                    contentAlignment = Alignment.Center,
+                ) { GlyphIcon(Glyph.SEARCH, tint = MaterialTheme.colorScheme.onSurface) }
             } else {
                 Card(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp)) {
                     Column(Modifier.padding(8.dp)) {
@@ -283,6 +293,7 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
                             Modifier.weight(1f),
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
                         TextButton(onClick = { vm.routeMinimized = !vm.routeMinimized }, contentPadding = tight) {
                             Text(if (vm.routeMinimized) "▴ Show" else "▾ Hide")
@@ -309,12 +320,21 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
                     val via = if (vm.stops.isNotEmpty() && !r.rail) " via ${vm.stops.size} stop(s)" else ""
                     val summary = "${TripService.distanceText(r.distanceMeters)} · about ${(r.durationSeconds / 60).toInt()} min"
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            if (vm.routeMinimized) "To ${vm.routeTo?.name ?: "destination"} · $summary" else "To ${vm.routeTo?.name ?: "destination"}$via",
-                            Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = if (vm.routeMinimized) 1 else 2,
-                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "To ${vm.routeTo?.name ?: "destination"}${if (vm.routeMinimized) "" else via}",
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = if (vm.routeMinimized) 1 else 2,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            )
+                            if (vm.routeMinimized) {
+                                Text(
+                                    "${TripService.distanceText(r.distanceMeters)} · ${(r.durationSeconds / 60).toInt()} min",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                         TextButton(onClick = { vm.routeMinimized = !vm.routeMinimized }, contentPadding = tight) {
                             Text(if (vm.routeMinimized) "▴ Show" else "▾ Hide")
                         }

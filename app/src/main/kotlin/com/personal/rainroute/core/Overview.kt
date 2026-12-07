@@ -22,7 +22,12 @@ data class CurrentWeather(
 data class HourWeather(
     val time: Long, val temperature: Int, val rainChance: Int, val code: Int,
     val windKmh: Int? = null, val rainMm: Double? = null,
+    val feelsLike: Int? = null, val humidity: Int? = null, val pressureHpa: Int? = null, val cloudPercent: Int? = null,
+    val visibilityKm: Double? = null, val uvIndex: Double? = null, val gustKmh: Int? = null, val windFrom: Int? = null,
 )
+
+/** Forecast air quality index for one hour. */
+data class HourAqi(val time: Long, val aqi: Int)
 
 data class DayWeather(
     val time: Long, val min: Int, val max: Int, val rainChance: Int, val code: Int,
@@ -33,6 +38,7 @@ data class DayWeather(
 data class AirQuality(
     val aqi: Int, val pm25: Double, val pm10: Double, val ozone: Double,
     val no2: Double, val so2: Double, val co: Double,
+    val hourly: List<HourAqi> = emptyList(),
 ) {
     /** 0 good, 1 moderate, 2 unhealthy for sensitive groups, 3 unhealthy, 4 very unhealthy, 5 hazardous. */
     val level: Int get() = when {
@@ -74,24 +80,33 @@ object WeatherText {
         "https://api.open-meteo.com/v1/forecast?latitude=${f(p.lat)}&longitude=${f(p.lon)}" +
             "&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m," +
             "wind_direction_10m,wind_gusts_10m,pressure_msl,cloud_cover,is_day" +
-            "&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,visibility,uv_index" +
+            "&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,visibility,uv_index," +
+            "relative_humidity_2m,apparent_temperature,pressure_msl,cloud_cover,wind_gusts_10m,wind_direction_10m" +
             "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,uv_index_max,sunrise,sunset" +
             "&timezone=Asia%2FKuala_Lumpur&timeformat=unixtime&forecast_days=7&past_days=1"
 
     fun airUrl(p: LatLon): String =
         "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${f(p.lat)}&longitude=${f(p.lon)}" +
-            "&current=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide,sulphur_dioxide,carbon_monoxide" +
-            "&timezone=Asia%2FKuala_Lumpur&timeformat=unixtime"
+            "&current=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide,sulphur_dioxide,carbon_monoxide&hourly=us_aqi" +
+            "&timezone=Asia%2FKuala_Lumpur&timeformat=unixtime&forecast_days=2"
 
     /** Null when the response has no usable air quality index (the model has gaps). */
-    fun parseAir(json: String?): AirQuality? {
+    fun parseAir(json: String?, nowEpochSeconds: Long = 0L): AirQuality? {
         if (json.isNullOrBlank()) return null
-        val c = runCatching { JSONObject(json).optJSONObject("current") }.getOrNull() ?: return null
+        val root = runCatching { JSONObject(json) }.getOrNull() ?: return null
+        val c = root.optJSONObject("current") ?: return null
         if (c.isNull("us_aqi") || !c.has("us_aqi")) return null
+        val hourly = root.optJSONObject("hourly")
+        val times = hourly?.optJSONArray("time")
+        val values = hourly?.optJSONArray("us_aqi")
+        val forecast = if (times == null || values == null) emptyList() else
+            (0 until minOf(times.length(), values.length()))
+                .filter { !values.isNull(it) && times.getLong(it) > nowEpochSeconds - 3600 }
+                .take(24).map { HourAqi(times.getLong(it), values.getDouble(it).roundToInt()) }
         return AirQuality(
             c.getDouble("us_aqi").roundToInt(),
             c.optDouble("pm2_5", 0.0), c.optDouble("pm10", 0.0), c.optDouble("ozone", 0.0),
-            c.optDouble("nitrogen_dioxide", 0.0), c.optDouble("sulphur_dioxide", 0.0), c.optDouble("carbon_monoxide", 0.0),
+            c.optDouble("nitrogen_dioxide", 0.0), c.optDouble("sulphur_dioxide", 0.0), c.optDouble("carbon_monoxide", 0.0), forecast,
         )
     }
 
@@ -115,6 +130,14 @@ object WeatherText {
                 h.getJSONArray("weather_code").optInt(it, 0),
                 h.optJSONArray("wind_speed_10m").num(it)?.roundToInt(),
                 h.optJSONArray("precipitation").num(it),
+                h.optJSONArray("apparent_temperature").num(it)?.roundToInt(),
+                h.optJSONArray("relative_humidity_2m").num(it)?.roundToInt(),
+                h.optJSONArray("pressure_msl").num(it)?.roundToInt(),
+                h.optJSONArray("cloud_cover").num(it)?.roundToInt(),
+                h.optJSONArray("visibility").num(it)?.let { v -> v / 1000.0 },
+                h.optJSONArray("uv_index").num(it),
+                h.optJSONArray("wind_gusts_10m").num(it)?.roundToInt(),
+                h.optJSONArray("wind_direction_10m").num(it)?.roundToInt(),
             )
         }
         val d = root.getJSONObject("daily")
@@ -149,7 +172,7 @@ object WeatherText {
             first?.let { h.optJSONArray("visibility").num(it) }?.let { it / 1000.0 },
             first?.let { h.optJSONArray("uv_index").num(it) },
         )
-        return Overview(current, hours, days, parseAir(airJson), history)
+        return Overview(current, hours, days, parseAir(airJson, nowEpochSeconds), history)
     }
 
     /**
@@ -170,6 +193,65 @@ object WeatherText {
             }
             else -> "No rain expected in the next $lookAheadHours hours."
         }
+    }
+
+    enum class SkyKind { CLEAR, PARTLY, CLOUDY, FOG, RAIN, STORM, SNOW }
+
+    /** Groups a WMO weather code into what the background animation should show. */
+    fun sky(code: Int): SkyKind = when (code) {
+        0, 1 -> SkyKind.CLEAR
+        2 -> SkyKind.PARTLY
+        3 -> SkyKind.CLOUDY
+        45, 48 -> SkyKind.FOG
+        in 51..67, in 80..82 -> SkyKind.RAIN
+        in 71..77, 85, 86 -> SkyKind.SNOW
+        in 95..99 -> SkyKind.STORM
+        else -> SkyKind.CLOUDY
+    }
+
+    /** Beaufort description of a wind speed in km/h. */
+    fun beaufort(kmh: Double): String = when {
+        kmh < 1 -> "Calm"
+        kmh < 6 -> "Light air"
+        kmh < 12 -> "Light breeze"
+        kmh < 20 -> "Gentle breeze"
+        kmh < 29 -> "Moderate breeze"
+        kmh < 39 -> "Fresh breeze"
+        kmh < 50 -> "Strong breeze"
+        kmh < 62 -> "Near gale"
+        kmh < 75 -> "Gale"
+        kmh < 89 -> "Strong gale"
+        kmh < 103 -> "Storm"
+        kmh < 118 -> "Violent storm"
+        else -> "Hurricane force"
+    }
+
+    /** Pressure change over the next six hours: Rising, Falling or Steady (2 hPa or more counts). */
+    fun pressureTrend(hours: List<HourWeather>): String {
+        val values = hours.mapNotNull { it.pressureHpa }
+        if (values.size < 7) return "Steady"
+        val change = values[6] - values[0]
+        return when {
+            change >= 2 -> "Rising"
+            change <= -2 -> "Falling"
+            else -> "Steady"
+        }
+    }
+
+    fun duration(seconds: Long): String = "${seconds / 3600} h %02d min".format((seconds % 3600) / 60)
+
+    fun visibilityLabel(km: Double): String = when {
+        km < 1 -> "Fog"
+        km < 4 -> "Poor, hazy"
+        km < 10 -> "Moderate"
+        else -> "Good"
+    }
+
+    fun humidityLabel(percent: Int): String = when {
+        percent < 30 -> "Dry"
+        percent < 60 -> "Comfortable"
+        percent < 80 -> "Humid"
+        else -> "Very humid"
     }
 
     fun uvLabel(uv: Double): String = when {

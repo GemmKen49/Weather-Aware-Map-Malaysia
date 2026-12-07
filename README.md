@@ -34,6 +34,10 @@ For later updates, upload a new `RainRoute.zip`. **The repository becomes an exa
 - Compass tab shows the wind direction and speed, with an arrow for where the wind blows relative to the way the phone points.
 - The home screen widget is resizable. Taller widgets add wind, air quality and UV, then the rain outlook, then the next hours; wider ones show more days (up to 7).
 - Buttons and tabs use flat single-colour icons. The weather condition pictures (sun, cloud) are still emoji.
+- Tap any weather detail (temperature, humidity, heat index, wind, pressure, cloud cover, visibility, UV, rain, air quality, sun, moon) to open a full page with its graph and a plain explanation. The weather page itself has no graphs.
+- Every detail has its own flat icon. A quiet animation behind the weather page follows the current weather (sun, stars, clouds, rain, storm, fog); turn it off in Settings.
+- Settings has a Home screen widget editor: colours, text size, and which sections show, with a live preview.
+- Search on the map is a single magnifying glass button.
 - Tabs, left to right: Compass, Places, Map, Weather, Settings.
 - Search is a button at the top left of the map; tap it to expand and **Minimize** to tuck it away. The scale bar sits on the panel at the bottom right, beside the compass.
 - While a route or trip is active the map shows only the route panel, the compass and the bottom bar. **Hide** shrinks the panel to one line and **Clear** (or **Stop trip**) sits beside it.
