@@ -1,0 +1,41 @@
+name: Build offline routing data
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  routing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/peninsula-extract
+
+      - name: Offline routing (valhalla_tiles.tar)
+        run: |
+          set -euo pipefail
+          # Match the engine version bundled in the app's routing library where possible.
+          image=ghcr.io/valhalla/valhalla:3.9.2
+          docker pull -q "$image" || { image=ghcr.io/valhalla/valhalla:latest; docker pull -q "$image"; }
+          docker run --rm -v "$PWD/work:/data" -w /data --user root --entrypoint bash "$image" -ec '
+            valhalla_build_config --mjolnir-tile-dir /data/tiles --mjolnir-tile-extract /data/valhalla_tiles.tar \
+              --mjolnir-admin /data/admins.sqlite --mjolnir-timezone /data/timezones.sqlite > valhalla.json
+            valhalla_build_timezones > timezones.sqlite
+            valhalla_build_admins -c valhalla.json peninsula.osm.pbf
+            valhalla_build_tiles -c valhalla.json peninsula.osm.pbf
+            valhalla_build_extract -c valhalla.json -v
+          '
+          sudo mv work/valhalla_tiles.tar out/
+
+      - name: Publish to the offline-data release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -lh out
+          gh release view offline-data >/dev/null 2>&1 || gh release create offline-data --title "Offline data" --notes "Offline map, routing, search and rail files" --latest=false
+          gh release upload offline-data out/valhalla_tiles.tar --clobber
+          gh release edit offline-data --notes "Each file is built by its own workflow, so check the upload date of each. Map, routing and search from OpenStreetMap contributors; rail from data.gov.my."

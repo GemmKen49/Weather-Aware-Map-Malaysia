@@ -31,6 +31,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.layout.heightIn
+import com.personal.rainroute.core.MetMalaysia
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
@@ -187,6 +190,27 @@ private fun Group(vm: AppViewModel, title: String, startOpen: Boolean = false, c
     }
 }
 
+@Composable
+private fun StatesDialog(vm: AppViewModel, onDone: () -> Unit) {
+    val mine = vm.settings.states
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text("My states") },
+        text = {
+            Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
+                MetMalaysia.PENINSULA_STATES.forEach { state ->
+                    val toggle = { vm.update(vm.settings.copy(states = if (state in mine) mine - state else mine + state)) }
+                    Row(Modifier.fillMaxWidth().clickable { toggle() }, verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(state in mine, onCheckedChange = { toggle() })
+                        Text(state)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDone) { Text("Done") } },
+    )
+}
+
 /** A label with a drop down list to pick one of [options]. */
 @Composable
 private fun Dropdown(label: String, options: List<String>, selected: String, onSelect: (String) -> Unit) {
@@ -228,6 +252,13 @@ fun SettingsScreen(vm: AppViewModel) {
                 vm.update(s.copy(checkMinutes = it.substringBefore(' ').toInt()))
             }
             Toggle("Haze alerts (air quality above 100)", s.hazeAlerts) { vm.update(s.copy(hazeAlerts = it)) }
+            Toggle("Rain chance alerts (weather location)", s.rainChanceAlerts) { vm.update(s.copy(rainChanceAlerts = it)) }
+            if (s.rainChanceAlerts) {
+                Dropdown("Alert when the chance reaches", listOf(30, 40, 50, 60, 70, 80, 90).map { "$it%" }, "${s.rainChanceThreshold}%") {
+                    vm.update(s.copy(rainChanceThreshold = it.removeSuffix("%").toInt()))
+                }
+                Text("Looks at the next 3 hours whenever the weather refreshes (opening the app, the widget, or a trip). It alerts once, then again only after the chance has dropped below the limit.", style = MaterialTheme.typography.bodySmall)
+            }
         }
 
         Group(vm, "Weather page") {
@@ -240,6 +271,9 @@ fun SettingsScreen(vm: AppViewModel) {
                 valueRange = 0f..100f, steps = 19,
             )
             Text("0% is fully see-through, 100% is solid. The weather top bar follows it too.", style = MaterialTheme.typography.bodySmall)
+            var choosingStates by remember { mutableStateOf(false) }
+            OutlinedButton(onClick = { choosingStates = true }) { Text("MET warning states: ${s.states.joinToString(", ").ifEmpty { "none" }} · Change") }
+            if (choosingStates) StatesDialog(vm) { choosingStates = false }
         }
 
         Group(vm, "Home screen widget") {

@@ -12,6 +12,7 @@ import android.view.View
 import android.widget.RemoteViews
 import com.personal.rainroute.App
 import com.personal.rainroute.trip.HazeAlert
+import com.personal.rainroute.trip.RainChanceAlert
 import com.personal.rainroute.R
 import com.personal.rainroute.core.Geo
 import com.personal.rainroute.core.WidgetGraph
@@ -47,6 +48,7 @@ class WeatherWidget : AppWidgetProvider() {
                 if (fresh != null) {
                     draw(app, manager, ids, fresh)
                     HazeAlert.check(app, fresh.value.overview.air, fresh.value.area, app.settings.load().hazeAlerts)
+                    if (!fresh.stale) app.settings.load().let { s -> RainChanceAlert.check(app, fresh.value.overview, fresh.value.area, s.rainChanceAlerts, s.rainChanceThreshold) }
                 }
             } finally {
                 pending.finish()

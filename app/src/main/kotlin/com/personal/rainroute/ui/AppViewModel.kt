@@ -9,6 +9,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.personal.rainroute.App
 import com.personal.rainroute.trip.HazeAlert
+import com.personal.rainroute.trip.RainChanceAlert
 import com.personal.rainroute.core.DayForecast
 import com.personal.rainroute.core.Geo
 import com.personal.rainroute.core.LatLon
@@ -501,6 +502,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             attempt("Local weather", { app.weather.local(point, force, spot?.name) }) {
                 local = it
                 HazeAlert.check(app, it.value.overview.air, it.value.area, app.settings.load().hazeAlerts)
+                // A saved copy from before going offline is old news, so only fresh forecasts can alert.
+                if (!it.stale) app.settings.load().let { s -> RainChanceAlert.check(app, it.value.overview, it.value.area, s.rainChanceAlerts, s.rainChanceThreshold) }
             }
             attempt("Warnings", { app.weather.warnings(force) }) { warnings = it }
             attempt("State forecast", { app.weather.forecast(force) }) { forecast = it }

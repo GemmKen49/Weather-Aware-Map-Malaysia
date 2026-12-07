@@ -11,13 +11,14 @@ A personal, offline-first, rain-aware navigation app for Peninsular (West) Malay
 5. **Add file > Upload files**, upload `RainRoute.zip` (keep that exact name), and commit.
 6. **Actions > Create signing key > Run workflow**. Download the artifact, and save the text inside as a secret named `KEYSTORE_BASE64`. Delete the downloaded file afterwards, or keep it somewhere safe as your key backup.
 7. **Actions > Build APK > Run workflow**. Install `RainRoute.apk` from the `latest-apk` release.
-8. **Actions > Build offline data > Run workflow**. Download the four files from the `offline-data` release over Wi-Fi.
+8. Run the data workflows you need from **Actions**: **Build offline map data**, **Build offline routing data**, **Build offline search data** and **Build offline LRT and MRT data**. Each one rebuilds only its own file, so you can refresh one without the others. Download the files from the `offline-data` release over Wi-Fi.
 9. In the app: **Settings > Import a data file**, once per file.
 
 For later updates, upload a new `RainRoute.zip`. **The repository becomes an exact copy of the ZIP**, so edits made directly on GitHub are overwritten.
 
 ## Using it
 
+- Search results show the address when there is one. The offline index (rebuild it with **Build offline search data**) includes OpenStreetMap address tags, so you can also search by street address; older index files still work, just without addresses. Online results (Photon) include the address too.
 - Search by place name: results come from your saved places and the offline index. **Search online** (Photon) is used only when tapped.
 - Add the RainRoute weather widget from your home screen. It refreshes about hourly for the last position the app saw.
 - Map colours: orange is expressway, yellow is main road, white is local street.
@@ -42,6 +43,10 @@ For later updates, upload a new `RainRoute.zip`. **The repository becomes an exa
 - Settings is grouped into collapsible sections: Navigation, Alerts, Weather page, Home screen widget, and Data and storage.
 - **Card opacity** (Settings > Weather page, a slider from 0 to 100% in 5% steps, default 30%) makes the cards and the top bar on the weather page see-through over the animation.
 - Graphs and the hourly strip show one whole day (midnight to midnight). Tabs switch between Yesterday, Today, Tomorrow and the weekday names (up to six days ahead).
+- The hourly strip on Today has a soft highlight at the current time that moves with the strip and updates each minute (not while you are scrolling). Tap Today again to jump back to now. On other days the numbers above each graph show that day's averages.
+- A rain chance alert (Settings > Alerts, from 30 to 90%, default 50%) notifies once when the next 3 hours reach the limit, using fresh forecasts only.
+- The keyboard floats over the app instead of pushing it up; only the search results shrink to stay clear of it. MET warning states are set in Settings > Weather page.
+- What is saved for offline use: the forecast from yesterday to six days ahead (hourly and daily) and air quality from yesterday to four days ahead, for the last 5 places you looked at; the MET state forecast (refreshed after 6 hours) and warnings; your places; and the offline map, routing, search and rail files. Radar and online search are never saved.
 - Scroll positions on Places, Weather and Settings, which sections are open, and the search text and results are kept while the app is open and reset when you close it.
 - The search button stretches into the search bar and a ✕ closes it.
 - The widget can show a graph of today (midnight to midnight) (temperature, rain chance, wind and gusts, air quality or UV) when it is tall enough, plus a humidity, pressure and visibility line. Android widgets cannot scroll sideways, so the widget fills its space with more sections as it grows; very tall ones get slightly larger text.

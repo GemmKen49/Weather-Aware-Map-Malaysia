@@ -19,6 +19,9 @@ data class AppSettings(
     val useRail: Boolean = false,
     val rainAlerts: Boolean = true,
     val hazeAlerts: Boolean = true,
+    /** A notification when the chance of rain at the weather location reaches [rainChanceThreshold] percent. */
+    val rainChanceAlerts: Boolean = true,
+    val rainChanceThreshold: Int = 50,
     val checkMinutes: Int = 10,
     val voice: Boolean = true,
     val radarOverlay: Boolean = false,
@@ -40,6 +43,8 @@ class SettingsStore(context: Context) {
             useRail = prefs.getBoolean("useRail", d.useRail),
             rainAlerts = prefs.getBoolean("rainAlerts", d.rainAlerts),
             hazeAlerts = prefs.getBoolean("hazeAlerts", d.hazeAlerts),
+            rainChanceAlerts = prefs.getBoolean("rainChanceAlerts", d.rainChanceAlerts),
+            rainChanceThreshold = prefs.getInt("rainChanceThreshold", d.rainChanceThreshold).coerceIn(10, 100),
             checkMinutes = prefs.getInt("checkMinutes", d.checkMinutes),
             voice = prefs.getBoolean("voice", d.voice),
             radarOverlay = prefs.getBoolean("radarOverlay", d.radarOverlay),
@@ -57,6 +62,8 @@ class SettingsStore(context: Context) {
             .putBoolean("useRail", s.useRail)
             .putBoolean("rainAlerts", s.rainAlerts)
             .putBoolean("hazeAlerts", s.hazeAlerts)
+            .putBoolean("rainChanceAlerts", s.rainChanceAlerts)
+            .putInt("rainChanceThreshold", s.rainChanceThreshold.coerceIn(10, 100))
             .putInt("checkMinutes", s.checkMinutes)
             .putBoolean("voice", s.voice)
             .putBoolean("radarOverlay", s.radarOverlay)

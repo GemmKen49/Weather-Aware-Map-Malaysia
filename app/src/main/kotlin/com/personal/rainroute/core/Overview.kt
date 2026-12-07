@@ -302,6 +302,42 @@ object WeatherText {
     }
 }
 
+/** The rain chance alert: one notification when the chance reaches the limit, then quiet until it has dropped below it. */
+object RainChance {
+    /** The hour with the highest rain chance in the next [lookAheadHours] hours (ties go to the earliest), or null. */
+    fun peak(o: Overview, nowEpochSeconds: Long, lookAheadHours: Int = 3): HourWeather? =
+        o.hours.filter { it.time > nowEpochSeconds - 1800 && it.time <= nowEpochSeconds + lookAheadHours * 3600L }
+            .maxByOrNull { it.rainChance }
+
+    /** Whether to notify, and the new remembered state: [alerted] is whether the last check was already at or above the limit. */
+    fun decide(chance: Int, threshold: Int, alerted: Boolean): Pair<Boolean, Boolean> =
+        if (chance >= threshold) (!alerted) to true else false to false
+}
+
+/** Stands in for "right now" when another day is picked: averages, the peak for UV and gusts, the total for rain. */
+object DaySummary {
+    fun of(hours: List<HourWeather>, base: CurrentWeather): CurrentWeather {
+        if (hours.isEmpty()) return base
+        fun avg(f: (HourWeather) -> Double?): Int? = hours.mapNotNull(f).takeIf { it.isNotEmpty() }?.average()?.roundToInt()
+        val noon = hours.minByOrNull { kotlin.math.abs(it.time - Days.startOf(it.time) - 12 * 3600L) } ?: hours.first()
+        return CurrentWeather(
+            temperature = avg { it.temperature.toDouble() } ?: base.temperature,
+            feelsLike = avg { it.feelsLike?.toDouble() } ?: base.feelsLike,
+            humidity = avg { it.humidity?.toDouble() } ?: base.humidity,
+            windKmh = avg { it.windKmh?.toDouble() } ?: base.windKmh,
+            rainMm = hours.sumOf { it.rainMm ?: 0.0 },
+            code = noon.code,
+            isDay = true,
+            windFrom = noon.windFrom,
+            gustKmh = hours.mapNotNull { it.gustKmh }.maxOrNull(),
+            pressureHpa = avg { it.pressureHpa?.toDouble() },
+            cloudPercent = avg { it.cloudPercent?.toDouble() },
+            visibilityKm = hours.mapNotNull { it.visibilityKm }.takeIf { it.isNotEmpty() }?.average(),
+            uvIndex = hours.mapNotNull { it.uvIndex }.maxOrNull(),
+        )
+    }
+}
+
 /** One tab of the day picker: Yesterday, Today, Tomorrow, then weekday names. [start] is that day's midnight in Malaysia. */
 data class DayTab(val offset: Int, val label: String, val start: Long)
 

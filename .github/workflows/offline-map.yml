@@ -1,0 +1,49 @@
+name: Build offline map data
+
+on:
+  workflow_dispatch:
+    inputs:
+      maxzoom:
+        description: Map detail (15 is full, 14 is roughly half the size)
+        type: choice
+        options: ["15", "14", "13"]
+        default: "14"
+
+permissions:
+  contents: write
+
+jobs:
+  map:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pmtiles
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo protomaps/go-pmtiles --pattern '*Linux_x86_64.tar.gz' --output pmtiles.tar.gz
+          mkdir -p "$RUNNER_TEMP/bin" out
+          tar -xzf pmtiles.tar.gz -C "$RUNNER_TEMP/bin" pmtiles
+          rm pmtiles.tar.gz
+
+      - name: Offline map (peninsula.pmtiles)
+        run: |
+          set -euo pipefail
+          for ago in 1 2 3 4 5 6 7; do
+            url="https://build.protomaps.com/$(date -u -d "$ago days ago" +%Y%m%d).pmtiles"
+            if curl -sfI "$url" >/dev/null; then break; fi
+            url=""
+          done
+          [ -n "$url" ] || { echo "::error::No recent Protomaps build found"; exit 1; }
+          "$RUNNER_TEMP/bin/pmtiles" extract "$url" out/peninsula.pmtiles --bbox="99.5,1.15,104.6,6.8" --maxzoom=${{ inputs.maxzoom }}
+
+      - name: Publish to the offline-data release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -lh out
+          gh release view offline-data >/dev/null 2>&1 || gh release create offline-data --title "Offline data" --notes "Offline map, routing, search and rail files" --latest=false
+          gh release upload offline-data out/peninsula.pmtiles --clobber
+          gh release edit offline-data --notes "Each file is built by its own workflow, so check the upload date of each. Map, routing and search from OpenStreetMap contributors; rail from data.gov.my."

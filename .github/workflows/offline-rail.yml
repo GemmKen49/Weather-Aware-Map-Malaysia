@@ -1,0 +1,33 @@
+name: Build offline LRT and MRT data
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  rail:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/peninsula-extract
+
+      - name: LRT and MRT network (rail.json)
+        run: |
+          set -euo pipefail
+          curl -sfL --retry 3 -o work-rail.zip "https://api.data.gov.my/gtfs-static/prasarana?category=rapid-rail-kl"
+          osmium tags-filter work/peninsula.osm.pbf w/railway=subway,light_rail,monorail,rail -o "$RUNNER_TEMP/tracks.osm.pbf"
+          osmium export "$RUNNER_TEMP/tracks.osm.pbf" -f geojsonseq -o "$RUNNER_TEMP/tracks.geojsonseq"
+          python3 scripts/build_rail.py work-rail.zip out/rail.json "$RUNNER_TEMP/tracks.geojsonseq"
+
+      - name: Publish to the offline-data release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -lh out
+          gh release view offline-data >/dev/null 2>&1 || gh release create offline-data --title "Offline data" --notes "Offline map, routing, search and rail files" --latest=false
+          gh release upload offline-data out/rail.json --clobber
+          gh release edit offline-data --notes "Each file is built by its own workflow, so check the upload date of each. Map, routing and search from OpenStreetMap contributors; rail from data.gov.my."

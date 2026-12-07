@@ -4,14 +4,15 @@ import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.Locale
 
-data class SearchHit(val name: String, val detail: String, val point: LatLon)
+/** [detail] is the kind of place (mall, cafe), [address] the street address when there is one. */
+data class SearchHit(val name: String, val detail: String, val point: LatLon, val address: String = "")
 
 object PlaceSearch {
     const val MIN_QUERY = 3
 
     /**
-     * Searches index lines of the form name, kind, lat, lon, other names (tab separated).
-     * Every word of the query must appear in the names or the kind.
+     * Searches index lines of the form name, kind, lat, lon, other names, address (tab separated; the last two are
+     * optional, so older index files still work). Every word of the query must appear in the names, the kind or the address.
      */
     fun searchIndex(lines: Sequence<String>, query: String, near: LatLon, limit: Int = 20): List<SearchHit> {
         val q = query.trim().lowercase()
@@ -24,8 +25,10 @@ object PlaceSearch {
             if (!words.all { line.contains(it, ignoreCase = true) }) continue
             val f = line.split('\t')
             if (f.size < 4) continue
+            val address = f.getOrElse(5) { "" }
             val searchable = "${f[0]} ${f[1]} ${f.getOrElse(4) { "" }}".lowercase()
-            if (!words.all { it in searchable }) continue
+            val inNames = words.all { it in searchable }
+            if (!inNames && !words.all { it in "$searchable ${address.lowercase()}" }) continue
             val point = LatLon(f[2].toDoubleOrNull() ?: continue, f[3].toDoubleOrNull() ?: continue)
             val name = f[0].lowercase()
             val rank = when {
@@ -33,9 +36,10 @@ object PlaceSearch {
                 name.startsWith(q) -> 1
                 " $q" in name -> 2
                 q in name -> 3
-                else -> 4
+                inNames -> 4
+                else -> 5 // found only through its address
             }
-            best.add(Ranked(rank, Geo.distance(near, point), SearchHit(f[0], f[1].replace('_', ' '), point)))
+            best.add(Ranked(rank, Geo.distance(near, point), SearchHit(f[0], f[1].replace('_', ' '), point, address)))
             if (best.size > limit * 10) {
                 best.sortWith(order)
                 best.subList(limit, best.size).clear()
@@ -61,9 +65,10 @@ object PlaceSearch {
             val c = f.getJSONObject("geometry").getJSONArray("coordinates")
             val name = p.text("name").ifBlank { listOf(p.text("housenumber"), p.text("street")).filter { it.isNotBlank() }.joinToString(" ") }
             if (name.isBlank()) return@mapNotNull null
-            val detail = listOf(p.text("street"), p.text("district"), p.text("city"), p.text("state"))
+            val street = listOf(p.text("housenumber"), p.text("street")).filter { it.isNotBlank() }.joinToString(" ")
+            val address = listOf(street, p.text("district"), p.text("city"), p.text("postcode"), p.text("state"))
                 .filter { it.isNotBlank() && it != name }.distinct().joinToString(", ")
-            SearchHit(name, detail, LatLon(c.getDouble(1), c.getDouble(0)))
+            SearchHit(name, p.text("osm_value").replace('_', ' ').takeIf { it != "yes" }.orEmpty(), LatLon(c.getDouble(1), c.getDouble(0)), address)
         }
     }
 

@@ -187,10 +187,27 @@ class CoreTest {
         assertEquals("Sunway Pyramid", PlaceSearch.searchIndex(sequenceOf("Sunway Pyramid\tmall\t3.07\t101.6\t"), "pyramid mall", LatLon(3.0, 101.0)).single().name)
     }
 
+    @Test fun offlineSearchFindsAddresses() {
+        val lines = sequenceOf(
+            "Cafe X\tcafe\t3.15\t101.71\t\t12 Jalan Ampang, Kuala Lumpur",
+            "Old index line\tshop\t3.1\t101.6\t",
+            "Jalan Ampang\troad\t3.16\t101.72\t\t",
+        )
+        val hits = PlaceSearch.searchIndex(lines, "12 ampang", LatLon(3.15, 101.71))
+        assertEquals(listOf("Cafe X"), hits.map { it.name })
+        assertEquals("12 Jalan Ampang, Kuala Lumpur", hits.single().address)
+        // A name match still ranks above an address-only match.
+        assertEquals(listOf("Jalan Ampang", "Cafe X"), PlaceSearch.searchIndex(lines, "ampang", LatLon(3.15, 101.71)).map { it.name })
+        assertEquals("", PlaceSearch.searchIndex(lines, "old index", LatLon(3.0, 101.0)).single().address)
+    }
+
     @Test fun onlineSearchParsing() {
         val json = """{"features":[{"geometry":{"coordinates":[101.6067,3.0733]},"properties":{"name":"Sunway Pyramid","city":"Subang Jaya","state":"Selangor"}}]}"""
         val hit = PlaceSearch.parseOnline(json).single()
-        assertEquals("Subang Jaya, Selangor", hit.detail)
+        assertEquals("Subang Jaya, Selangor", hit.address)
+        val full = PlaceSearch.parseOnline("""{"features":[{"geometry":{"coordinates":[101.6,3.1]},"properties":{"name":"Cafe X","osm_value":"cafe","housenumber":"12","street":"Jalan Ampang","postcode":"50450","city":"Kuala Lumpur"}}]}""").single()
+        assertEquals("cafe", full.detail)
+        assertEquals("12 Jalan Ampang, Kuala Lumpur, 50450", full.address)
         assertPoint(3.0733, 101.6067, hit.point)
         assertEquals("Subang Jaya", PlaceSearch.parseAreaName(json))
         assertTrue(PlaceSearch.onlineUrl("mid valley", LatLon(3.1, 101.6)).contains("q=mid+valley"))
@@ -345,6 +362,19 @@ class CoreTest {
         assertEquals(24, Days.hoursOn(hours, tabs[1].start).size)
         assertEquals(today, tabs[1].start)
         assertEquals(16 * 3600L, today % Days.DAY) // Malaysian midnight is 16:00 UTC the day before
+    }
+
+    @Test fun rainChanceAlertsOncePerRise() {
+        assertEquals(true to true, RainChance.decide(60, 50, false))
+        assertEquals(false to true, RainChance.decide(80, 50, true)) // still high: stay quiet
+        assertEquals(false to false, RainChance.decide(30, 50, true)) // dropped: rearm
+        assertEquals(true to true, RainChance.decide(50, 50, false)) // the limit itself counts
+        val hours = listOf(
+            HourWeather(1_000L, 25, 20, 1), HourWeather(4_600L, 25, 70, 1), HourWeather(8_200L, 25, 55, 1), HourWeather(60_000L, 25, 95, 1),
+        )
+        val o = Overview(CurrentWeather(27, 30, 80, 5, 0.0, 3, true), hours, emptyList())
+        assertEquals(70, RainChance.peak(o, 1_000L)!!.rainChance) // only the next 3 hours count
+        assertNull(RainChance.peak(Overview(o.current, emptyList(), emptyList()), 0L))
     }
 
     @Test fun hazeAlertsOncePerRise() {

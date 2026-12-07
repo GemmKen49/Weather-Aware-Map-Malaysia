@@ -53,6 +53,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
@@ -291,14 +297,54 @@ private fun AirCard(air: AirQuality, onOpen: (DetailKind) -> Unit) {
 private fun Forecasts(o: Overview, dayOffset: Int, onDay: (Int) -> Unit) {
     val now = System.currentTimeMillis() / 1000
     val view = dayView(o, dayOffset)
+    val isToday = view.tab.offset == 0
     val listState = rememberLazyListState()
-    // Today opens at the current hour; other days open at midnight.
-    LaunchedEffect(view.tab.offset) {
-        listState.scrollToItem(if (view.tab.offset == 0) view.hours.indexOfLast { it.time <= now }.coerceAtLeast(0) else 0)
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    // The highlight's clock: ticks every minute on the minute, and waits while the strip is being scrolled.
+    var clock by remember { mutableStateOf(now) }
+    LaunchedEffect(isToday) {
+        while (isToday) {
+            clock = System.currentTimeMillis() / 1000
+            delay(60_000 - System.currentTimeMillis() % 60_000 + 50)
+            while (listState.isScrollInProgress) delay(250)
+        }
     }
+    val nowIndex = view.hours.indexOfLast { it.time <= clock }.coerceAtLeast(0)
+    val fraction = view.hours.getOrNull(nowIndex)?.let { ((clock - it.time) / 3600f).coerceIn(0f, 1f) } ?: 0f
+    // Today opens with the current hour near the left, one earlier hour showing; other days open at midnight.
+    fun startIndex() = if (isToday) (view.hours.indexOfLast { it.time <= System.currentTimeMillis() / 1000 } - 1).coerceAtLeast(0) else 0
+    LaunchedEffect(view.tab.offset) { listState.scrollToItem(startIndex()) }
+    val tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+    val spacing = with(density) { 18.dp.toPx() }
     Section(view.tab.label) {
-        if (view.tabs.size > 1) DayTabs(view.tabs, view.tab.offset, onDay)
-        LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        if (view.tabs.size > 1) DayTabs(view.tabs, view.tab.offset) { picked ->
+            // Tapping Today while already on Today jumps back to the current time.
+            if (picked == 0 && isToday) scope.launch { listState.animateScrollToItem(startIndex()) } else onDay(picked)
+        }
+        LazyRow(
+            state = listState,
+            modifier = Modifier.drawBehind {
+                if (!isToday) return@drawBehind
+                // A soft band at the current time: on an hour's column at :00, halfway to the next at :30.
+                val visible = listState.layoutInfo.visibleItemsInfo
+                val here = visible.firstOrNull { it.index == nowIndex }
+                val next = visible.firstOrNull { it.index == nowIndex + 1 }
+                val width: Float
+                val centre: Float
+                if (here != null) {
+                    width = here.size.toFloat()
+                    val c = here.offset + here.size / 2f
+                    centre = if (next != null) c + fraction * (next.offset + next.size / 2f - c) else c + fraction * (here.size + spacing)
+                } else if (next != null) {
+                    width = next.size.toFloat()
+                    centre = next.offset + next.size / 2f - (1f - fraction) * (next.size + spacing)
+                } else return@drawBehind
+                val pad = 6.dp.toPx()
+                drawRoundRect(tint, Offset(centre - width / 2f - pad, 0f), Size(width + 2 * pad, size.height), CornerRadius(14.dp.toPx()))
+            },
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
             items(view.hours) { h ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(WeatherText.hour(h.time), style = MaterialTheme.typography.labelMedium)
@@ -418,7 +464,6 @@ private fun WeatherContent(vm: AppViewModel) {
     // Reload once when the first GPS fix arrives. Fresh saved data is reused.
     LaunchedEffect(vm.position != null) { vm.loadWeather() }
     val mine = vm.settings.states
-    var choosing by remember { mutableStateOf(false) }
     val showState = vm.expanded["met"] == true
     var locating by remember { mutableStateOf(false) }
 
@@ -490,7 +535,6 @@ private fun WeatherContent(vm: AppViewModel) {
             }
         }
         local?.let { DetailsCard(it.value.overview, vm.expanded["details"] == true, { vm.expanded["details"] = vm.expanded["details"] != true }) { d -> vm.detail = d } }
-        TextButton(onClick = { choosing = true }) { Text("Warning states: ${mine.joinToString(", ").ifEmpty { "none" }} · Change") }
         Text(
             "Local weather is a model estimate from Open-Meteo. Warnings and state forecast: MET Malaysia via data.gov.my. Area names: Photon.",
             style = MaterialTheme.typography.labelSmall,
@@ -499,23 +543,4 @@ private fun WeatherContent(vm: AppViewModel) {
     }
 
     if (locating) WeatherLocationDialog(vm) { locating = false }
-
-    if (choosing) {
-        AlertDialog(
-            onDismissRequest = { choosing = false },
-            title = { Text("My states") },
-            text = {
-                Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
-                    MetMalaysia.PENINSULA_STATES.forEach { state ->
-                        val toggle = { vm.update(vm.settings.copy(states = if (state in mine) mine - state else mine + state)) }
-                        Row(Modifier.fillMaxWidth().clickable { toggle() }, verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(state in mine, onCheckedChange = { toggle() })
-                            Text(state)
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { choosing = false }) { Text("Done") } },
-        )
-    }
 }

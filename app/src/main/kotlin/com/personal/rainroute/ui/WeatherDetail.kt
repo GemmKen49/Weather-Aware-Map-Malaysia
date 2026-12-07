@@ -28,6 +28,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.personal.rainroute.core.DaySummary
+import com.personal.rainroute.core.Days
 import com.personal.rainroute.core.Geo
 import com.personal.rainroute.core.Heat
 import com.personal.rainroute.core.HourForecast
@@ -83,12 +85,15 @@ private fun Big(value: String, label: String? = null, color: Color = Color.Unspe
 fun DetailPage(kind: DetailKind, o: Overview, day: Int, onDay: (Int) -> Unit, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val now = System.currentTimeMillis() / 1000
-    val c = o.current
     val view = dayView(o, day)
     val hours = view.hours
+    val isToday = view.tab.offset == 0
+    // Another day shows that day's averages, so the numbers above the graph match the graph.
+    val c = if (isToday) o.current else DaySummary.of(hours, o.current)
     val labels = hours.map { WeatherText.hour(it.time) }
     val line = MaterialTheme.colorScheme.primary
-    val today = o.days.firstOrNull()
+    val sunPage = kind == DetailKind.SUN || kind == DetailKind.MOON
+    val today = if (sunPage) o.days.firstOrNull() else o.days.firstOrNull { Days.startOf(it.time) == view.tab.start }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -96,14 +101,17 @@ fun DetailPage(kind: DetailKind, o: Overview, day: Int, onDay: (Int) -> Unit, on
             GlyphIcon(kind.glyph, size = 26.dp)
             Text(kind.title, style = MaterialTheme.typography.headlineSmall)
         }
-        if (kind != DetailKind.SUN && kind != DetailKind.MOON && view.tabs.size > 1) DayTabs(view.tabs, view.tab.offset, onDay)
+        if (!sunPage && view.tabs.size > 1) DayTabs(view.tabs, view.tab.offset, onDay)
+        if (!sunPage && !isToday) Note("Showing ${view.tab.label}: averages, with the peak for UV and gusts and the total for rain.")
 
         when (kind) {
             DetailKind.TEMPERATURE -> {
                 Section {
                     Big("${c.temperature}°", WeatherText.label(c.code))
                     Text("Feels like ${c.feelsLike}°", style = MaterialTheme.typography.titleMedium)
-                    today?.let { Text("Today: high ${it.max}°, low ${it.min}°") }
+                    val high = today?.max ?: hours.maxOfOrNull { it.temperature }
+                    val low = today?.min ?: hours.minOfOrNull { it.temperature }
+                    if (high != null && low != null) Text("${view.tab.label}: high $high°, low $low°")
                 }
                 Section(view.tab.label) {
                     LineChart(hours.map { it.temperature.toDouble() }, labels, line, "°", second = hours.map { it.feelsLike?.toDouble() }, secondName = "feels like")
@@ -203,7 +211,7 @@ fun DetailPage(kind: DetailKind, o: Overview, day: Int, onDay: (Int) -> Unit, on
                 Section {
                     Big(uv?.let { "%.0f".format(it) } ?: "–", uv?.let { WeatherText.uvLabel(it) })
                     uv?.let { ScaleBand(it, uvBands, 12.0) }
-                    today?.uvMax?.let { Text("Highest today: %.0f (%s)".format(it, WeatherText.uvLabel(it))) }
+                    (today?.uvMax ?: hours.mapNotNull { it.uvIndex }.maxOrNull())?.let { Text("Highest on ${view.tab.label.lowercase()}: %.0f (%s)".format(it, WeatherText.uvLabel(it))) }
                     Note(
                         when {
                             (today?.uvMax ?: uv ?: 0.0) >= 8 -> "Very strong sun. Avoid midday sun, cover up and use sunscreen."
@@ -226,18 +234,15 @@ fun DetailPage(kind: DetailKind, o: Overview, day: Int, onDay: (Int) -> Unit, on
             }
             DetailKind.RAIN -> {
                 Section {
-                    Text(WeatherText.rainSoon(o, now), style = MaterialTheme.typography.titleMedium)
-                    Text("Now: ${c.rainMm} mm" + (today?.rainMm?.let { " · today so far and to come: %.1f mm".format(it) } ?: ""))
+                    if (isToday) {
+                        Text(WeatherText.rainSoon(o, now), style = MaterialTheme.typography.titleMedium)
+                        Text("Now: ${c.rainMm} mm" + (today?.rainMm?.let { " · today so far and to come: %.1f mm".format(it) } ?: ""))
+                    } else {
+                        val peak = hours.maxByOrNull { it.rainChance }
+                        Text("${view.tab.label}: %.1f mm in total".format(c.rainMm), style = MaterialTheme.typography.titleMedium)
+                        peak?.let { Text("Highest chance ${it.rainChance}% around ${WeatherText.hour(it.time)}") }
+                    }
                     Note("Hourly forecast, not a minute-by-minute nowcast.")
-                }
-                if (o.history.isNotEmpty()) Section("Last 24 hours") {
-                    val total = o.history.sumOf { it.millimeters }
-                    Text(
-                        if (total < 0.05) "No rain recorded" else "%.1f mm in total, heaviest hour %.1f mm".format(total, o.history.maxOf { it.millimeters }),
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    BarChart(o.history.map { it.millimeters }, o.history.map { WeatherText.hour(it.time) }, { _, _ -> rainBlue }, minTop = 2.0, unit = " mm", decimals = 1)
-                    Note("Model estimate for this spot, not a rain gauge.")
                 }
                 Section(view.tab.label) {
                     BarChart(

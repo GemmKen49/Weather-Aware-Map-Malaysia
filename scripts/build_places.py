@@ -2,7 +2,7 @@
 """Builds the app's offline place search index from `osmium export -f geojsonseq` output.
 
 Usage: build_places.py named.geojsonseq places.tsv
-Each output line: name, kind, latitude, longitude, other names (tab separated).
+Each output line: name, kind, latitude, longitude, other names, address (tab separated).
 """
 import json
 import sys
@@ -25,6 +25,19 @@ def clean(value):
     return " ".join(str(value).split())
 
 
+def address_of(tags):
+    """A one line street address from the addr:* tags, or an empty string."""
+    if tags.get("addr:full"):
+        return clean(tags["addr:full"])
+    street = " ".join(x for x in (clean(tags.get("addr:housenumber", "")), clean(tags.get("addr:street", ""))) if x)
+    parts = [street] + [clean(tags.get(k, "")) for k in ("addr:suburb", "addr:neighbourhood", "addr:city", "addr:postcode", "addr:state")]
+    seen = []
+    for part in parts:
+        if part and part not in seen:
+            seen.append(part)
+    return ", ".join(seen)
+
+
 def kind_of(tags):
     for key in KEYS:
         value = tags.get(key)
@@ -45,6 +58,11 @@ def entries(lines):
         tags = feature.get("properties") or {}
         name = clean(tags.get("name", ""))
         kind = kind_of(tags)
+        address = address_of(tags)
+        if not name and tags.get("addr:housenumber") and tags.get("addr:street"):
+            # A building with an address but no name can still be found by its address.
+            name = clean(tags["addr:housenumber"] + " " + tags["addr:street"])
+            kind = "address"
         if not name or not kind:
             continue
         found = list(points(feature["geometry"]["coordinates"]))
@@ -61,7 +79,7 @@ def entries(lines):
         seen.add(key)
         others = [clean(tags[k]) for k in ("name:en", "name:ms", "alt_name", "brand", "short_name") if tags.get(k)]
         others = ", ".join(dict.fromkeys(o for o in others if o.lower() != name.lower()))
-        yield f"{name}\t{clean(kind)}\t{lat:.5f}\t{lon:.5f}\t{others}"
+        yield f"{name}\t{clean(kind)}\t{lat:.5f}\t{lon:.5f}\t{others}\t{address}"
 
 
 if __name__ == "__main__":

@@ -1,0 +1,18 @@
+name: Peninsular Malaysia OSM extract
+description: Downloads the Malaysia OpenStreetMap extract and cuts out Peninsular Malaysia into work/peninsula.osm.pbf
+runs:
+  using: composite
+  steps:
+    - name: Install osmium
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq osmium-tool
+    - name: Extract the peninsula
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p work out
+        curl -sfL --retry 3 -o work/region.osm.pbf https://download.geofabrik.de/asia/malaysia-singapore-brunei-latest.osm.pbf
+        osmium extract -b "99.5,1.15,104.6,6.8" work/region.osm.pbf -o work/peninsula.osm.pbf
+        rm work/region.osm.pbf

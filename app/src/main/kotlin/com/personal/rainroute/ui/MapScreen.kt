@@ -1,6 +1,9 @@
 package com.personal.rainroute.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -116,11 +119,12 @@ private fun RainReport(rain: RouteRain) {
 }
 
 @Composable
-private fun SearchRow(name: String, detail: String, point: LatLon, me: LatLon?, onClick: () -> Unit) {
+private fun SearchRow(name: String, detail: String, point: LatLon, me: LatLon?, address: String = "", onClick: () -> Unit) {
     val away = me?.let { TripService.distanceText(Geo.distance(it, point)) }
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp)) {
         Text(name)
         Text(listOfNotNull(away, detail.ifBlank { null }).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+        if (address.isNotBlank()) Text(address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -207,6 +211,11 @@ private fun BoxScope.SearchBar(vm: AppViewModel) {
     val tight = PaddingValues(horizontal = 8.dp)
     BoxWithConstraints(Modifier.align(Alignment.TopEnd).fillMaxWidth()) {
         val full = maxWidth - 20.dp
+        // The keyboard floats over the screen; only the results shrink to stay clear of it. The bottom bar is about 80 dp
+        // of the area the keyboard covers, and the search bar and margins take the top of the screen.
+        val density = LocalDensity.current
+        val keyboard = with(density) { WindowInsets.ime.getBottom(density).toDp() }
+        val resultsMax = (maxHeight - (keyboard - 80.dp).coerceAtLeast(0.dp) - 100.dp).coerceIn(96.dp, 320.dp)
         val width by animateDpAsState(if (open) full else 44.dp, tween(300), label = "searchWidth")
         val progress by animateFloatAsState(if (open) 1f else 0f, tween(300), label = "searchFade")
         val focus = remember { FocusRequester() }
@@ -264,7 +273,7 @@ private fun BoxScope.SearchBar(vm: AppViewModel) {
                                 vm.searchQuery = ""
                                 vm.searchOffline("")
                             }
-                            Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
+                            Column(Modifier.heightIn(max = resultsMax).verticalScroll(rememberScrollState())) {
                                 Places.search(vm.places, query, vm.position).take(5).forEach { p ->
                                     SearchRow(p.name, p.category, p.point, vm.position) {
                                         vm.select(p.asTarget())
@@ -273,10 +282,10 @@ private fun BoxScope.SearchBar(vm: AppViewModel) {
                                     }
                                 }
                                 vm.offlineHits.forEach { h ->
-                                    SearchRow(h.name, h.detail, h.point, vm.position) { choose(h.name, h.point) }
+                                    SearchRow(h.name, h.detail, h.point, vm.position, h.address) { choose(h.name, h.point) }
                                 }
                                 vm.onlineHits?.forEach { h ->
-                                    SearchRow(h.name, h.detail, h.point, vm.position) { choose(h.name, h.point) }
+                                    SearchRow(h.name, h.detail, h.point, vm.position, h.address) { choose(h.name, h.point) }
                                 }
                             }
                             vm.searchNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
