@@ -364,6 +364,34 @@ class CoreTest {
         assertEquals(16 * 3600L, today % Days.DAY) // Malaysian midnight is 16:00 UTC the day before
     }
 
+    @Test fun airQualityByDay() {
+        val json = """{"current":{"us_aqi":80,"pm2_5":10.0},"hourly":{"time":[0,3600,7200],"us_aqi":[100,120,140],"pm2_5":[10.0,20.0,30.0],"pm10":[1.0,null,3.0]}}"""
+        val air = WeatherText.parseAir(json, 0L)!!
+        assertEquals(3, air.all.size)
+        assertEquals(20.0, air.all[1].pm25!!, 1e-9)
+        val day = AirQuality.forDay(air.all)!!
+        assertEquals(120, day.aqi)
+        assertEquals(20.0, day.pm25, 1e-9)
+        assertEquals(2.0, day.pm10, 1e-9) // missing hours are skipped
+        assertTrue(day.hasPollutants)
+        // Saved data from before pollutants were requested hourly: the index only.
+        val old = AirQuality.forDay(listOf(HourAqi(0, 90), HourAqi(3600, 110)))!!
+        assertEquals(100, old.aqi)
+        assertFalse(old.hasPollutants)
+        assertNull(AirQuality.forDay(emptyList()))
+    }
+
+    @Test fun dayEndsAtNextMidnight() {
+        val start = Days.startOf(0L)
+        val hours = (0 until 48).map { HourWeather(start + it * 3600L, 25, 10, 1) }
+        assertEquals(25, Days.hoursWithEnd(hours, start).size)
+        assertEquals(start + Days.DAY, Days.hoursWithEnd(hours, start).last().time)
+        assertEquals(24, Days.hoursWithEnd(hours.take(24), start).size) // no next midnight in the data
+        // Tabs follow the data a page actually has.
+        val tabs = Days.tabsFor(listOf(start + 3600L, start + Days.DAY + 3600L), 0L)
+        assertEquals(listOf("Today", "Tomorrow"), tabs.map { it.label })
+    }
+
     @Test fun rainChanceAlertsOncePerRise() {
         assertEquals(true to true, RainChance.decide(60, 50, false))
         assertEquals(false to true, RainChance.decide(80, 50, true)) // still high: stay quiet

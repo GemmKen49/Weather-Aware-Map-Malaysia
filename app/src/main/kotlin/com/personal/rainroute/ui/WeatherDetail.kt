@@ -28,6 +28,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.personal.rainroute.core.AirQuality
 import com.personal.rainroute.core.DaySummary
 import com.personal.rainroute.core.Days
 import com.personal.rainroute.core.Geo
@@ -81,16 +82,33 @@ private fun Big(value: String, label: String? = null, color: Color = Color.Unspe
     }
 }
 
+/** What the numbers mean when a day other than today is picked. */
+private fun dayNote(kind: DetailKind) = when (kind) {
+    DetailKind.TEMPERATURE -> "average temperature"
+    DetailKind.HUMIDITY -> "average humidity"
+    DetailKind.HEAT -> "average heat index"
+    DetailKind.WIND -> "average wind speed and gusts"
+    DetailKind.PRESSURE -> "average pressure"
+    DetailKind.CLOUD -> "average cloud cover"
+    DetailKind.VISIBILITY -> "average visibility"
+    DetailKind.UV -> "average UV index"
+    DetailKind.RAIN -> "total rain"
+    DetailKind.AIR -> "average air quality"
+    DetailKind.SUN, DetailKind.MOON -> ""
+}
+
 @Composable
 fun DetailPage(kind: DetailKind, o: Overview, day: Int, onDay: (Int) -> Unit, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val now = System.currentTimeMillis() / 1000
-    val view = dayView(o, day)
-    val hours = view.hours
+    val view = dayView(o, day, airTabs = kind == DetailKind.AIR)
+    val dayHours = view.hours // the day itself, for averages and totals
+    val hours = view.plot // the day plus the next midnight, for the graphs
     val isToday = view.tab.offset == 0
     // Another day shows that day's averages, so the numbers above the graph match the graph.
-    val c = if (isToday) o.current else DaySummary.of(hours, o.current)
-    val labels = hours.map { WeatherText.hour(it.time) }
+    val c = if (isToday) o.current else DaySummary.of(dayHours, o.current)
+    fun hourLabel(time: Long) = if (time >= view.tab.start + Days.DAY) "24:00" else WeatherText.hour(time)
+    val labels = hours.map { hourLabel(it.time) }
     val line = MaterialTheme.colorScheme.primary
     val sunPage = kind == DetailKind.SUN || kind == DetailKind.MOON
     val today = if (sunPage) o.days.firstOrNull() else o.days.firstOrNull { Days.startOf(it.time) == view.tab.start }
@@ -102,15 +120,15 @@ fun DetailPage(kind: DetailKind, o: Overview, day: Int, onDay: (Int) -> Unit, on
             Text(kind.title, style = MaterialTheme.typography.headlineSmall)
         }
         if (!sunPage && view.tabs.size > 1) DayTabs(view.tabs, view.tab.offset, onDay)
-        if (!sunPage && !isToday) Note("Showing ${view.tab.label}: averages, with the peak for UV and gusts and the total for rain.")
+        if (!sunPage && !isToday) Note("Showing ${view.tab.label}: ${dayNote(kind)}")
 
         when (kind) {
             DetailKind.TEMPERATURE -> {
                 Section {
                     Big("${c.temperature}°", WeatherText.label(c.code))
                     Text("Feels like ${c.feelsLike}°", style = MaterialTheme.typography.titleMedium)
-                    val high = today?.max ?: hours.maxOfOrNull { it.temperature }
-                    val low = today?.min ?: hours.minOfOrNull { it.temperature }
+                    val high = today?.max ?: dayHours.maxOfOrNull { it.temperature }
+                    val low = today?.min ?: dayHours.minOfOrNull { it.temperature }
                     if (high != null && low != null) Text("${view.tab.label}: high $high°, low $low°")
                 }
                 Section(view.tab.label) {
@@ -211,7 +229,7 @@ fun DetailPage(kind: DetailKind, o: Overview, day: Int, onDay: (Int) -> Unit, on
                 Section {
                     Big(uv?.let { "%.0f".format(it) } ?: "–", uv?.let { WeatherText.uvLabel(it) })
                     uv?.let { ScaleBand(it, uvBands, 12.0) }
-                    (today?.uvMax ?: hours.mapNotNull { it.uvIndex }.maxOrNull())?.let { Text("Highest on ${view.tab.label.lowercase()}: %.0f (%s)".format(it, WeatherText.uvLabel(it))) }
+                    (today?.uvMax ?: dayHours.mapNotNull { it.uvIndex }.maxOrNull())?.let { Text("Highest on ${view.tab.label.lowercase()}: %.0f (%s)".format(it, WeatherText.uvLabel(it))) }
                     Note(
                         when {
                             (today?.uvMax ?: uv ?: 0.0) >= 8 -> "Very strong sun. Avoid midday sun, cover up and use sunscreen."
@@ -238,7 +256,7 @@ fun DetailPage(kind: DetailKind, o: Overview, day: Int, onDay: (Int) -> Unit, on
                         Text(WeatherText.rainSoon(o, now), style = MaterialTheme.typography.titleMedium)
                         Text("Now: ${c.rainMm} mm" + (today?.rainMm?.let { " · today so far and to come: %.1f mm".format(it) } ?: ""))
                     } else {
-                        val peak = hours.maxByOrNull { it.rainChance }
+                        val peak = dayHours.maxByOrNull { it.rainChance }
                         Text("${view.tab.label}: %.1f mm in total".format(c.rainMm), style = MaterialTheme.typography.titleMedium)
                         peak?.let { Text("Highest chance ${it.rainChance}% around ${WeatherText.hour(it.time)}") }
                     }
@@ -263,23 +281,23 @@ fun DetailPage(kind: DetailKind, o: Overview, day: Int, onDay: (Int) -> Unit, on
                 }
             }
             DetailKind.AIR -> {
-                val air = o.air
+                val air = if (isToday) o.air else AirQuality.forDay(view.air)
                 if (air == null) Section { Text("No air quality data yet. It loads with the weather when you are online.") } else {
                     Section {
                         Big("${air.aqi}", air.label, aqiColour(air.level))
                         ScaleBand(air.aqi.toDouble(), aqiBands, 300.0)
                         Note(air.advice)
                     }
-                    if (view.air.size > 1) Section(view.tab.label) {
-                        LineChart(view.air.map { it.aqi.toDouble() }, view.air.map { WeatherText.hour(it.time) }, aqiColour(air.level), "", fixedMin = 0.0)
+                    if (view.airPlot.size > 1) Section(view.tab.label) {
+                        LineChart(view.airPlot.map { it.aqi.toDouble() }, view.airPlot.map { hourLabel(it.time) }, aqiColour(air.level), "", fixedMin = 0.0)
                     }
-                    Section("Pollutants against the WHO 24 hour guideline") {
+                    if (air.hasPollutants) Section(if (isToday) "Pollutants against the WHO 24 hour guideline" else "${view.tab.label}: average pollutants against the WHO 24 hour guideline") {
                         listOf(
                             Triple("PM2.5", air.pm25, 15.0), Triple("PM10", air.pm10, 45.0), Triple("Ozone (8 h)", air.ozone, 100.0),
                             Triple("Nitrogen dioxide", air.no2, 25.0), Triple("Sulphur dioxide", air.so2, 40.0), Triple("Carbon monoxide", air.co, 4000.0),
                         ).forEach { (name, value, guide) -> PollutantRow(name, value, guide) }
                         Note("The marker is the guideline. Bars past it mean higher than the WHO recommends.")
-                    }
+                    } else Note("Pollutant levels for this day load with the next weather refresh while you are online.")
                     Note("US AQI scale, from a satellite-based model (CAMS via Open-Meteo), not a ground station. Malaysia's official API reading can differ.")
                 }
             }

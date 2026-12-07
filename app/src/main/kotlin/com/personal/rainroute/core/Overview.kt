@@ -27,7 +27,12 @@ data class HourWeather(
 )
 
 /** Forecast air quality index for one hour. */
-data class HourAqi(val time: Long, val aqi: Int)
+/** One hour of air quality. The pollutants are null in saved data from before they were requested hourly. */
+data class HourAqi(
+    val time: Long, val aqi: Int,
+    val pm25: Double? = null, val pm10: Double? = null, val ozone: Double? = null,
+    val no2: Double? = null, val so2: Double? = null, val co: Double? = null,
+)
 
 data class DayWeather(
     val time: Long, val min: Int, val max: Int, val rainChance: Int, val code: Int,
@@ -41,6 +46,8 @@ data class AirQuality(
     val hourly: List<HourAqi> = emptyList(),
     /** Every hour the model returned, yesterday included, for the day tabs. */
     val all: List<HourAqi> = emptyList(),
+    /** False for a day that only has the index, not the pollutants. */
+    val hasPollutants: Boolean = true,
 ) {
     /** 0 good, 1 moderate, 2 unhealthy for sensitive groups, 3 unhealthy, 4 very unhealthy, 5 hazardous. */
     val level: Int get() = when {
@@ -60,6 +67,20 @@ data class AirQuality(
         "Stay indoors where you can. Wear a mask outside.",
         "Avoid going outside.",
     )[level]
+
+    companion object {
+        /** Air quality for a whole day: averages of the hours given, or null if there are none. */
+        fun forDay(hours: List<HourAqi>): AirQuality? {
+            if (hours.isEmpty()) return null
+            fun avg(f: (HourAqi) -> Double?) = hours.mapNotNull(f).takeIf { it.isNotEmpty() }?.average()
+            val pm25 = avg { it.pm25 }
+            return AirQuality(
+                hours.map { it.aqi }.average().roundToInt(),
+                pm25 ?: 0.0, avg { it.pm10 } ?: 0.0, avg { it.ozone } ?: 0.0, avg { it.no2 } ?: 0.0, avg { it.so2 } ?: 0.0, avg { it.co } ?: 0.0,
+                hasPollutants = pm25 != null,
+            )
+        }
+    }
 }
 
 /** Rain that fell in one past hour (model analysis, not a gauge). */
@@ -91,7 +112,8 @@ object WeatherText {
 
     fun airUrl(p: LatLon): String =
         "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${f(p.lat)}&longitude=${f(p.lon)}" +
-            "&current=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide,sulphur_dioxide,carbon_monoxide&hourly=us_aqi" +
+            "&current=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide,sulphur_dioxide,carbon_monoxide" +
+            "&hourly=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide,sulphur_dioxide,carbon_monoxide" +
             "&timezone=Asia%2FKuala_Lumpur&timeformat=unixtime&forecast_days=5&past_days=1"
 
     /** Null when the response has no usable air quality index (the model has gaps). */
@@ -106,7 +128,14 @@ object WeatherText {
         val every = if (times == null || values == null) emptyList() else
             (0 until minOf(times.length(), values.length()))
                 .filter { !values.isNull(it) }
-                .map { HourAqi(times.getLong(it), values.getDouble(it).roundToInt()) }
+                .map {
+                    HourAqi(
+                        times.getLong(it), values.getDouble(it).roundToInt(),
+                        hourly.optJSONArray("pm2_5").num(it), hourly.optJSONArray("pm10").num(it), hourly.optJSONArray("ozone").num(it),
+                        hourly.optJSONArray("nitrogen_dioxide").num(it), hourly.optJSONArray("sulphur_dioxide").num(it),
+                        hourly.optJSONArray("carbon_monoxide").num(it),
+                    )
+                }
         val forecast = every.filter { it.time > nowEpochSeconds - 3600 }.take(24)
         return AirQuality(
             c.getDouble("us_aqi").roundToInt(),
@@ -314,7 +343,7 @@ object RainChance {
         if (chance >= threshold) (!alerted) to true else false to false
 }
 
-/** Stands in for "right now" when another day is picked: averages, the peak for UV and gusts, the total for rain. */
+/** Stands in for "right now" when another day is picked: the day's averages, and the total for rain. */
 object DaySummary {
     fun of(hours: List<HourWeather>, base: CurrentWeather): CurrentWeather {
         if (hours.isEmpty()) return base
@@ -329,11 +358,11 @@ object DaySummary {
             code = noon.code,
             isDay = true,
             windFrom = noon.windFrom,
-            gustKmh = hours.mapNotNull { it.gustKmh }.maxOrNull(),
+            gustKmh = avg { it.gustKmh?.toDouble() },
             pressureHpa = avg { it.pressureHpa?.toDouble() },
             cloudPercent = avg { it.cloudPercent?.toDouble() },
             visibilityKm = hours.mapNotNull { it.visibilityKm }.takeIf { it.isNotEmpty() }?.average(),
-            uvIndex = hours.mapNotNull { it.uvIndex }.maxOrNull(),
+            uvIndex = hours.mapNotNull { it.uvIndex }.takeIf { it.isNotEmpty() }?.average(),
         )
     }
 }
@@ -348,11 +377,14 @@ object Days {
     fun startOf(epochSeconds: Long): Long = Instant.ofEpochSecond(epochSeconds).atOffset(MALAYSIA).toLocalDate().atStartOfDay(MALAYSIA).toEpochSecond()
 
     /** Yesterday to six days ahead, but only days that have hourly data in [all]. */
-    fun tabs(all: List<HourWeather>, nowEpochSeconds: Long): List<DayTab> {
+    fun tabs(all: List<HourWeather>, nowEpochSeconds: Long): List<DayTab> = tabsFor(all.map { it.time }, nowEpochSeconds)
+
+    /** The same for any list of hourly timestamps, so a page can offer only the days its own data covers. */
+    fun tabsFor(times: List<Long>, nowEpochSeconds: Long): List<DayTab> {
         val today = startOf(nowEpochSeconds)
         return (-1..6).mapNotNull { offset ->
             val start = today + offset * DAY
-            if (all.none { it.time >= start && it.time < start + DAY }) return@mapNotNull null
+            if (times.none { it >= start && it < start + DAY }) return@mapNotNull null
             val label = when (offset) {
                 -1 -> "Yesterday"
                 0 -> "Today"
@@ -367,4 +399,11 @@ object Days {
     fun hoursOn(all: List<HourWeather>, start: Long): List<HourWeather> = all.filter { it.time >= start && it.time < start + DAY }
 
     fun airOn(all: List<HourAqi>, start: Long): List<HourAqi> = all.filter { it.time >= start && it.time < start + DAY }
+
+    /** The day plus the next day's midnight, so a graph can run to 24:00. The extra point is only there if the data has it. */
+    fun hoursWithEnd(all: List<HourWeather>, start: Long): List<HourWeather> =
+        hoursOn(all, start) + listOfNotNull(all.firstOrNull { it.time == start + DAY })
+
+    fun airWithEnd(all: List<HourAqi>, start: Long): List<HourAqi> =
+        airOn(all, start) + listOfNotNull(all.firstOrNull { it.time == start + DAY })
 }

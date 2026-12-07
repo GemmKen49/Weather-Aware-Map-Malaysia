@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.View
@@ -73,8 +74,15 @@ class WeatherWidget : AppWidgetProvider() {
         private fun draw(app: App, manager: AppWidgetManager, ids: IntArray, data: Cached<LocalWeather>?) {
             ids.forEach { id ->
                 val options = manager.getAppWidgetOptions(id)
-                val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250).takeIf { it > 0 } ?: 250
-                val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 180).takeIf { it > 0 } ?: 180
+                // The launcher reports a size for each orientation. Held upright, the widget is as narrow as its minimum
+                // width and as tall as its maximum height; sideways it is the other way round.
+                val portrait = app.resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE
+                fun size(key: String, fallbackKey: String, fallback: Int) =
+                    options.getInt(key, 0).takeIf { it > 0 } ?: options.getInt(fallbackKey, 0).takeIf { it > 0 } ?: fallback
+                val width = if (portrait) size(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 250)
+                else size(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
+                val height = if (portrait) size(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 180)
+                else size(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 180)
                 manager.updateAppWidget(id, build(app, data, width, height))
             }
         }
@@ -100,7 +108,11 @@ class WeatherWidget : AppWidgetProvider() {
             val showExtra = heightDp >= 200 && style.showExtra
             val showGraph = heightDp >= 300 && style.graph != WidgetGraph.NONE
             // A very tall widget gets roomier text and spacing instead of empty space.
-            val roomy = if (heightDp >= 420) 1.15f else 1f
+            val roomy = when {
+                heightDp >= 560 -> 1.3f
+                heightDp >= 420 -> 1.15f
+                else -> 1f
+            }
             val dayCount = ((widthDp - 28) / 62).coerceIn(3, style.maxDays)
             val hourCount = ((widthDp - 28) / 52).coerceIn(3, 6)
             val theme = style.theme
@@ -136,6 +148,7 @@ class WeatherWidget : AppWidgetProvider() {
             show(R.id.spacer_hours, showHours && data != null)
             show(R.id.spacer_graph, false)
             show(R.id.spacer_days, showDays)
+            show(R.id.spacer_bottom, data != null)
             show(R.id.widget_hours, showHours && data != null)
 
             val dayIds = listOf(R.id.widget_day1, R.id.widget_day2, R.id.widget_day3, R.id.widget_day4, R.id.widget_day5, R.id.widget_day6, R.id.widget_day7)
@@ -186,7 +199,7 @@ class WeatherWidget : AppWidgetProvider() {
                     // Keep the picture modest: RemoteViews bitmaps count against a size limit.
                     val widthPx = ((widthDp - 28) * density).toInt().coerceIn(200, 900)
                     // Taller widgets get a taller graph, so there is less spare space left to spread out.
-                    val heightPx = (((heightDp - 300) / 2 + 100).coerceIn(100, 260) * density).toInt()
+                    val heightPx = (((heightDp - 300) / 2 + 100).coerceIn(100, 300) * density).toInt()
                     val bitmap = WidgetGraphBitmap.draw(series, widthPx, heightPx, density, scale, theme.text.toInt(), theme.subText.toInt())
                     views.setImageViewBitmap(R.id.widget_graph, bitmap)
                     show(R.id.widget_graph, true)

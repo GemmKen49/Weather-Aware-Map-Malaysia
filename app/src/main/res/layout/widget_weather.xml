@@ -43,4 +43,5 @@
         <TextView android:id="@+id/widget_day6" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:textColor="#FFFFFF" android:textSize="12sp" />
         <TextView android:id="@+id/widget_day7" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:textColor="#FFFFFF" android:textSize="12sp" />
     </LinearLayout>
+    <FrameLayout android:id="@+id/spacer_bottom" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" />
 </LinearLayout>

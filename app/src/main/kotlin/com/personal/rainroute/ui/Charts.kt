@@ -116,7 +116,7 @@ fun LineChart(
             } else "No data",
             style = MaterialTheme.typography.labelMedium,
         )
-        Canvas(Modifier.fillMaxWidth().height(height).pickX(n, leftPx) { x, width ->
+        Canvas(Modifier.fillMaxWidth().height(height).pickX(values, leftPx) { x, width ->
             sel = nearest(x, leftPx, width - rightPx, n)
         }) {
             val padTop = 8.dp.toPx()
@@ -212,7 +212,7 @@ fun BarChart(
             else "Tap or hover the graph to read a value",
             style = MaterialTheme.typography.labelMedium,
         )
-        Canvas(Modifier.fillMaxWidth().height(height).pickX(n, leftPx) { x, width ->
+        Canvas(Modifier.fillMaxWidth().height(height).pickX(values, leftPx) { x, width ->
             sel = (((x - leftPx) / (width - rightPx - leftPx)) * n).toInt().coerceIn(0, n - 1)
         }) {
             val padTop = 8.dp.toPx()

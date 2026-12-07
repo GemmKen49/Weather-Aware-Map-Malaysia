@@ -80,15 +80,24 @@ import com.personal.rainroute.core.Warning
 import com.personal.rainroute.core.WeatherText
 
 /** The hours the day picker is showing: one day, midnight to midnight, plus the tabs to move between days. */
-internal class DayView(val tabs: List<DayTab>, val tab: DayTab, val hours: List<HourWeather>, val air: List<HourAqi>)
+/** [hours] and [air] are the day itself; [plot] and [airPlot] also carry the next day's midnight, so graphs can run to 24:00. */
+internal class DayView(
+    val tabs: List<DayTab>, val tab: DayTab,
+    val hours: List<HourWeather>, val plot: List<HourWeather>,
+    val air: List<HourAqi>, val airPlot: List<HourAqi>,
+)
 
-internal fun dayView(o: Overview, offset: Int): DayView {
+/** Only days that have data appear as tabs. The air quality page uses the days its own data covers. */
+internal fun dayView(o: Overview, offset: Int, airTabs: Boolean = false): DayView {
     val now = System.currentTimeMillis() / 1000
     val all = o.allHours.ifEmpty { o.hours }
-    val tabs = Days.tabs(all, now)
-    val tab = tabs.firstOrNull { it.offset == offset } ?: tabs.firstOrNull { it.offset == 0 } ?: DayTab(0, "Today", Days.startOf(now))
-    val air = o.air?.let { Days.airOn(it.all.ifEmpty { it.hourly }, tab.start) }.orEmpty()
-    return DayView(tabs, tab, Days.hoursOn(all, tab.start), air)
+    val airAll = o.air?.let { it.all.ifEmpty { it.hourly } }.orEmpty()
+    val tabs = if (airTabs) Days.tabsFor(airAll.map { it.time }, now) else Days.tabs(all, now)
+    val tab = tabs.firstOrNull { it.offset == offset } ?: tabs.firstOrNull { it.offset == 0 } ?: tabs.firstOrNull() ?: DayTab(0, "Today", Days.startOf(now))
+    return DayView(
+        tabs, tab, Days.hoursOn(all, tab.start), Days.hoursWithEnd(all, tab.start),
+        Days.airOn(airAll, tab.start), Days.airWithEnd(airAll, tab.start),
+    )
 }
 
 @Composable
@@ -324,7 +333,7 @@ private fun Forecasts(o: Overview, dayOffset: Int, onDay: (Int) -> Unit) {
         }
         LazyRow(
             state = listState,
-            modifier = Modifier.drawBehind {
+            modifier = Modifier.clipToBounds().drawBehind {
                 if (!isToday) return@drawBehind
                 // A soft band at the current time: on an hour's column at :00, halfway to the next at :30.
                 val visible = listState.layoutInfo.visibleItemsInfo
@@ -345,9 +354,12 @@ private fun Forecasts(o: Overview, dayOffset: Int, onDay: (Int) -> Unit) {
             },
             horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            items(view.hours) { h ->
+            items(view.plot) { h ->
+                // The last column is the next day's midnight, closing the day at 24:00.
+                val nextDay = h.time >= view.tab.start + Days.DAY
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(WeatherText.hour(h.time), style = MaterialTheme.typography.labelMedium)
+                    Text(if (nextDay) "Next day" else " ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(WeatherText.icon(h.code), fontSize = 24.sp)
                     Text("${h.temperature}°", style = MaterialTheme.typography.titleMedium)
                     Row(verticalAlignment = Alignment.CenterVertically) {
