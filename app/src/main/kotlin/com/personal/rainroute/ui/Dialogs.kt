@@ -112,6 +112,10 @@ fun RoutePanel(vm: AppViewModel) {
                         Text("Avoid tolls", Modifier.weight(1f))
                         Switch(s.avoidTolls, { vm.update(s.copy(avoidTolls = it)) })
                     }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Prefer main roads", Modifier.weight(1f))
+                        Switch(s.preferMainRoads, { vm.update(s.copy(preferMainRoads = it)) })
+                    }
                 }
             }
         },

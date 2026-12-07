@@ -28,8 +28,16 @@ object RouteJson {
     fun request(from: LatLon, to: LatLon, costing: String, avoidTolls: Boolean): String =
         request(listOf(from, to), costing, avoidTolls)
 
-    /** Every point after the first is a stop where a new leg begins. */
-    fun request(points: List<LatLon>, costing: String, avoidTolls: Boolean): String {
+    /**
+     * Every point after the first is a stop where a new leg begins.
+     *
+     * [preferMainRoads] makes car and motorcycle routes avoid narrow service and living streets when a bigger road
+     * will do. [alternates] asks for that many extra routes, which Valhalla only gives for plain two-point trips.
+     */
+    fun request(
+        points: List<LatLon>, costing: String, avoidTolls: Boolean,
+        preferMainRoads: Boolean = false, alternates: Int = 0,
+    ): String {
         require(points.size >= 2) { "A route needs a start and an end" }
         val body = JSONObject()
             .put(
@@ -38,14 +46,34 @@ object RouteJson {
             )
             .put("costing", costing)
             .put("units", "kilometers")
-        if (avoidTolls && (costing == "auto" || costing == "motorcycle")) {
-            body.put("costing_options", JSONObject().put(costing, JSONObject().put("use_tolls", 0)))
+        val motor = costing == "auto" || costing == "motorcycle"
+        val options = JSONObject()
+        if (avoidTolls && motor) options.put("use_tolls", 0)
+        if (preferMainRoads && motor) {
+            options.put("service_penalty", 300).put("service_factor", 3).put("use_living_streets", 0).put("maneuver_penalty", 20)
         }
+        if (options.length() > 0) body.put("costing_options", JSONObject().put(costing, options))
+        if (alternates > 0 && points.size == 2) body.put("alternates", alternates)
         return body.toString()
     }
 
-    fun parse(json: String, mode: TravelMode): Route {
-        val trip = JSONObject(json).getJSONObject("trip")
+    fun parse(json: String, mode: TravelMode): Route = tripToRoute(JSONObject(json).getJSONObject("trip"), mode)
+
+    /** The best route first, then any alternates Valhalla found. */
+    fun parseAll(json: String, mode: TravelMode): List<Route> {
+        val root = JSONObject(json)
+        val routes = arrayListOf(tripToRoute(root.getJSONObject("trip"), mode))
+        val alternates = root.optJSONArray("alternates")
+        if (alternates != null) {
+            for (i in 0 until alternates.length()) {
+                val trip = alternates.optJSONObject(i)?.optJSONObject("trip") ?: continue
+                runCatching { tripToRoute(trip, mode) }.getOrNull()?.let { routes.add(it) }
+            }
+        }
+        return routes
+    }
+
+    private fun tripToRoute(trip: JSONObject, mode: TravelMode): Route {
         val legs = trip.getJSONArray("legs")
         val shape = ArrayList<LatLon>()
         val maneuvers = ArrayList<Maneuver>()

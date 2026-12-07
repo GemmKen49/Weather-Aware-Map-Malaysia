@@ -134,6 +134,9 @@ fun OfflineMap(vm: AppViewModel, route: Route?, rain: RouteRain?, me: LatLon?, f
             else MapStyle.routeLine(Rain.colourSegments(route, rain?.samples.orEmpty(), rain?.checkedAt ?: 0L)),
         )
     }
+    LaunchedEffect(style, vm.alternatives, vm.altIndex) {
+        set("alts", MapStyle.lines(vm.alternatives.filterIndexed { i, _ -> i != vm.altIndex }.map { it.shape }))
+    }
     LaunchedEffect(style, vm.places, vm.weatherSpot) { set("places", MapStyle.points(vm.visiblePlaces().map { it.point to it.name })) }
     LaunchedEffect(style, vm.weatherSpot) {
         set("weather", MapStyle.points(listOfNotNull(vm.weatherSpot?.let { it.point to (it.name ?: "Weather") })))

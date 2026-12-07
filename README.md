@@ -43,6 +43,7 @@ For later updates, upload a new `RainRoute.zip`. **The repository becomes an exa
 - While a route or trip is active the map shows only the route panel, the compass and the bottom bar. **Hide** shrinks the panel to one line and **Clear** (or **Stop trip**) sits beside it.
 - The compass on the map (bottom centre) sits on top of the panel and turns the map north-up when tapped. The Compass tab can point at north or at your selected destination.
 - Paste coordinates, plus codes or Google Maps links in the search box, or share them to RainRoute from WhatsApp or Maps. Short links (`maps.app.goo.gl`) need internet once.
+- **Prefer main roads** (Settings, or in the route panel; car and motorcycle, on by default) penalises service roads and extra turns so the route stays on bigger roads. For plain two-point road trips the router also returns up to 3 alternative routes: pick one in the route panel (the others show as grey lines on the map). Starting a trip follows the chosen route.
 - Check rain before leaving, or Start trip for voice guidance and rain alerts with the screen off.
 - Places live only on your phone. Use **Places > Back up** now and then.
 
@@ -63,6 +64,7 @@ For later updates, upload a new `RainRoute.zip`. **The repository becomes an exa
 - Radar colour-to-intensity mapping is approximate.
 - Radar checks only use rain for places you reach within 30 minutes.
 - LRT/MRT lines follow real tracks taken from OpenStreetMap when `rail.json` was built by the **Offline data** workflow. A connection whose station can't be matched to track is drawn as a straight line. Run the workflow again and re-import `rail.json` to get track shapes.
+- The router cannot plan U-turns at junctions; Prefer main roads only discourages narrow streets. It may return fewer than 3 alternatives, and none when you add stops or use LRT/MRT.
 - LRT/MRT times assume a 5 minute wait per boarding and ignore service hours. KTM Komuter is not included.
 - GPS is unreliable underground.
 - Offline search matches names in OpenStreetMap, not full street addresses. Missing places can be saved by hand.

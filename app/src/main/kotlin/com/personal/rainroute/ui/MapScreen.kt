@@ -348,6 +348,20 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
                             Text("Times are estimates. Service hours are not checked.", style = MaterialTheme.typography.bodySmall)
                         }
                         vm.routeRain?.let { RainReport(it) }
+                        if (vm.alternatives.size > 1) {
+                            Text("Pick a route. The grey lines on the map are the others.", style = MaterialTheme.typography.labelMedium)
+                            val best = vm.alternatives.first()
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                vm.alternatives.forEachIndexed { i, alt ->
+                                    val minutes = (alt.durationSeconds / 60).toInt()
+                                    val extra = minutes - (best.durationSeconds / 60).toInt()
+                                    val label = "Route ${i + 1} · ${TripService.distanceText(alt.distanceMeters)} · $minutes min" +
+                                        if (i > 0) " (${if (extra >= 0) "+" else ""}$extra min)" else ""
+                                    if (i == vm.altIndex) Button(onClick = { vm.chooseRoute(i) }) { Text(label) }
+                                    else OutlinedButton(onClick = { vm.chooseRoute(i) }) { Text(label) }
+                                }
+                            }
+                        }
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Button(onClick = onStartTrip) { Text("Start trip") }
                             OutlinedButton(onClick = { vm.checkRain() }, enabled = vm.busy == null) { Text("Check rain") }

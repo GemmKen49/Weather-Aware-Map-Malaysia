@@ -132,7 +132,7 @@ class TripService : Service() {
         val mode = state.route?.mode ?: return
         rerouteJob = scope.launch {
             try {
-                val route = app.planner.plan(from, destination, mode, app.settings.load().avoidTolls, state.stops)
+                val route = app.settings.load().let { app.planner.plan(from, destination, mode, it.avoidTolls, state.stops, preferMainRoads = it.preferMainRoads) }
                 Trip.state.update { it.copy(route = route, rain = null, message = "Rerouted") }
                 say("Route updated")
             } catch (e: CancellationException) {

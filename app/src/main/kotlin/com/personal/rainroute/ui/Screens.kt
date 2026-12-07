@@ -184,6 +184,7 @@ fun SettingsScreen(vm: AppViewModel) {
         }
         Toggle("Voice guidance", s.voice) { vm.update(s.copy(voice = it)) }
         Toggle("Avoid tolls (car and motorcycle)", s.avoidTolls) { vm.update(s.copy(avoidTolls = it)) }
+        Toggle("Prefer main roads, avoid narrow streets (car and motorcycle)", s.preferMainRoads) { vm.update(s.copy(preferMainRoads = it)) }
         Toggle("Radar layer on map (uses data)", s.radarOverlay) { vm.update(s.copy(radarOverlay = it)) }
         Toggle("Weather animation behind the weather page", s.weatherAnimation) { vm.update(s.copy(weatherAnimation = it)) }
         Text("Weather data downloaded this session: ${Net.received.get() / 1024} KB (map radar layer not counted)", style = MaterialTheme.typography.bodySmall)

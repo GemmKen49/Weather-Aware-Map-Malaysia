@@ -273,6 +273,48 @@ class CoreTest {
         assertNull(Rain.conditions(Rain.alongRoute(listOf(RainSample(samples[0].at, null, null)), now)))
     }
 
+    private fun encode(points: List<LatLon>): String {
+        val out = StringBuilder()
+        var pLat = 0L
+        var pLon = 0L
+        fun put(v: Long) {
+            var n = if (v < 0) (v shl 1).inv() else v shl 1
+            while (n >= 0x20) { out.append(((0x20 or (n and 0x1f).toInt()) + 63).toChar()); n = n shr 5 }
+            out.append((n.toInt() + 63).toChar())
+        }
+        points.forEach {
+            val lat = Math.round(it.lat * 1e6)
+            val lon = Math.round(it.lon * 1e6)
+            put(lat - pLat); put(lon - pLon)
+            pLat = lat; pLon = lon
+        }
+        return out.toString()
+    }
+
+    @Test fun routeRequestsAndAlternates() {
+        val a = LatLon(3.14, 101.69)
+        val b = LatLon(3.16, 101.71)
+        val req = org.json.JSONObject(RouteJson.request(listOf(a, b), "auto", avoidTolls = true, preferMainRoads = true, alternates = 3))
+        assertEquals(3, req.getInt("alternates"))
+        val options = req.getJSONObject("costing_options").getJSONObject("auto")
+        assertEquals(0, options.getInt("use_tolls"))
+        assertEquals(0, options.getInt("use_living_streets"))
+        assertTrue(options.getInt("service_penalty") > 15)
+        // stops mean no alternates; walking gets no main-road options
+        assertFalse(org.json.JSONObject(RouteJson.request(listOf(a, b, a), "auto", false, true, 3)).has("alternates"))
+        assertFalse(org.json.JSONObject(RouteJson.request(listOf(a, b), "pedestrian", false, true, 0)).has("costing_options"))
+
+        fun trip(length: Double, time: Double, mid: LatLon) = """{"legs":[{"shape":"${encode(listOf(a, mid, b))}","maneuvers":[{"instruction":"Go","begin_shape_index":0}]}],
+            "summary":{"length":$length,"time":$time}}"""
+        val json = """{"trip":${trip(4.0, 600.0, LatLon(3.15, 101.69))},"alternates":[{"trip":${trip(4.5, 660.0, LatLon(3.14, 101.71))}},{"nope":1}]}"""
+        val routes = RouteJson.parseAll(json, TravelMode.CAR)
+        assertEquals(2, routes.size)
+        assertEquals(4000.0, routes[0].distanceMeters, 1e-6)
+        assertEquals(660.0, routes[1].durationSeconds, 1e-6)
+        assertEquals(3, routes[1].shape.size)
+        assertEquals(1, RouteJson.parseAll("""{"trip":${trip(1.0, 60.0, a)}}""", TravelMode.CAR).size)
+    }
+
     @Test fun hazeAlertsOncePerRise() {
         assertFalse(Haze.shouldAlert(1, 0))
         assertTrue(Haze.shouldAlert(2, 0))

@@ -15,6 +15,7 @@ import java.io.File
 data class AppSettings(
     val mode: TravelMode = TravelMode.MOTORCYCLE,
     val avoidTolls: Boolean = false,
+    val preferMainRoads: Boolean = true,
     val useRail: Boolean = false,
     val rainAlerts: Boolean = true,
     val hazeAlerts: Boolean = true,
@@ -33,6 +34,7 @@ class SettingsStore(context: Context) {
         return AppSettings(
             mode = TravelMode.entries.firstOrNull { it.name == prefs.getString("mode", null) } ?: d.mode,
             avoidTolls = prefs.getBoolean("avoidTolls", d.avoidTolls),
+            preferMainRoads = prefs.getBoolean("preferMainRoads", d.preferMainRoads),
             useRail = prefs.getBoolean("useRail", d.useRail),
             rainAlerts = prefs.getBoolean("rainAlerts", d.rainAlerts),
             hazeAlerts = prefs.getBoolean("hazeAlerts", d.hazeAlerts),
@@ -48,6 +50,7 @@ class SettingsStore(context: Context) {
         prefs.edit()
             .putString("mode", s.mode.name)
             .putBoolean("avoidTolls", s.avoidTolls)
+            .putBoolean("preferMainRoads", s.preferMainRoads)
             .putBoolean("useRail", s.useRail)
             .putBoolean("rainAlerts", s.rainAlerts)
             .putBoolean("hazeAlerts", s.hazeAlerts)

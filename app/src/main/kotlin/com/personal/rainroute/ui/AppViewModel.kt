@@ -82,6 +82,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var shareFor by mutableStateOf<Target?>(null)
     var infoMinimized by mutableStateOf(false)
     var routeMinimized by mutableStateOf(false)
+    /** The best route and its alternates, and which one is showing. Empty unless the router found alternates. */
+    var alternatives by mutableStateOf<List<Route>>(emptyList())
+    var altIndex by mutableStateOf(0)
     /** The weather detail whose full page is open, if any. */
     var detail by mutableStateOf<DetailKind?>(null)
     var widgetStyle by mutableStateOf(app.widgetStyle.load())
@@ -266,6 +269,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         route = null
         routeRain = null
         routeMinimized = false
+        alternatives = emptyList()
+        altIndex = 0
+    }
+
+    fun chooseRoute(index: Int) {
+        val picked = alternatives.getOrNull(index) ?: return
+        altIndex = index
+        route = picked
+        routeRain = null // the rain check belongs to the route it was made for
     }
 
     fun removeStop(index: Int) {
@@ -339,7 +351,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         panel = false
         route = null
         routeRain = null
-        task("Routing offline") { route = app.planner.plan(from, to.point, s.mode, s.avoidTolls, via, s.useRail) }
+        alternatives = emptyList()
+        altIndex = 0
+        task("Routing offline") {
+            val all = app.planner.planAll(from, to.point, s.mode, s.avoidTolls, via, s.useRail, s.preferMainRoads)
+            alternatives = if (all.size > 1) all else emptyList()
+            route = all.first()
+        }
     }
 
     fun checkRain() {
@@ -354,6 +372,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             destinationName = to.name, destination = to.point, stops = if (r.rail) emptyList() else stops.map { it.point },
             route = r, rain = routeRain,
         )
+        alternatives = emptyList() // the trip follows the chosen route only
         return true
     }
 

@@ -15,6 +15,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+private const val ALTERNATES = 3
+
 /** All routing happens on the device. */
 class RoutePlanner(private val context: Context, private val files: OfflineFiles) {
     private val lock = Mutex()
@@ -36,25 +38,54 @@ class RoutePlanner(private val context: Context, private val files: OfflineFiles
         avoidTolls: Boolean,
         stops: List<LatLon> = emptyList(),
         useRail: Boolean = false,
-    ): Route {
+        preferMainRoads: Boolean = false,
+    ): Route = planAll(from, to, mode, avoidTolls, stops, useRail, preferMainRoads, alternates = 0).first()
+
+    /**
+     * The best route first, then up to [alternates] others to pick from. Alternates exist only for plain road
+     * trips: with stops or LRT/MRT there is just one route.
+     */
+    suspend fun planAll(
+        from: LatLon,
+        to: LatLon,
+        mode: TravelMode,
+        avoidTolls: Boolean,
+        stops: List<LatLon> = emptyList(),
+        useRail: Boolean = false,
+        preferMainRoads: Boolean = false,
+        alternates: Int = ALTERNATES,
+    ): List<Route> {
         val points = listOf(from) + stops + to
         require(points.all { Geo.inPeninsula(it) }) { "Every point must be in Peninsular Malaysia" }
         require(!(useRail && stops.isNotEmpty())) { "Stops can't be combined with LRT/MRT. Remove the stops or turn LRT/MRT off." }
         return withContext(Dispatchers.Default) {
-            lock.withLock { if (useRail) rail(from, to, mode, avoidTolls) else road(points, mode, avoidTolls) }
+            lock.withLock {
+                if (useRail) listOf(rail(from, to, mode, avoidTolls, preferMainRoads))
+                else roads(points, mode, avoidTolls, preferMainRoads, if (stops.isEmpty()) alternates else 0)
+            }
         }
     }
 
-    private fun road(points: List<LatLon>, mode: TravelMode, avoidTolls: Boolean): Route {
+    private fun road(points: List<LatLon>, mode: TravelMode, avoidTolls: Boolean, preferMainRoads: Boolean = false): Route =
+        roads(points, mode, avoidTolls, preferMainRoads, 0).first()
+
+    private fun roads(points: List<LatLon>, mode: TravelMode, avoidTolls: Boolean, preferMainRoads: Boolean, alternates: Int): List<Route> {
         check(files.has(OfflineKind.ROUTING)) { "Import the offline routing file in Settings first" }
         val valhalla = engine ?: Valhalla(
             context,
             ValhallaConfigBuilder().withTileExtract(files.file(OfflineKind.ROUTING).absolutePath).build(),
         ).also { engine = it }
-        return RouteJson.parse(valhalla.routeRaw(RouteJson.request(points, mode.costing, avoidTolls)), mode)
+        if (alternates > 0) {
+            // If this build can't give alternates, fall back to the single best route.
+            val found = runCatching {
+                RouteJson.parseAll(valhalla.routeRaw(RouteJson.request(points, mode.costing, avoidTolls, preferMainRoads, alternates)), mode)
+            }.getOrNull()
+            if (!found.isNullOrEmpty()) return found
+        }
+        return listOf(RouteJson.parse(valhalla.routeRaw(RouteJson.request(points, mode.costing, avoidTolls, preferMainRoads)), mode))
     }
 
-    private fun rail(from: LatLon, to: LatLon, mode: TravelMode, avoidTolls: Boolean): Route {
+    private fun rail(from: LatLon, to: LatLon, mode: TravelMode, avoidTolls: Boolean, preferMainRoads: Boolean): Route {
         val network = checkNotNull(files.rail()) { "Import rail.json in Settings first" }
         val driving = mode != TravelMode.WALK
         val speed = when (mode) { // rough metres per second, only used to pick between stations
@@ -77,7 +108,7 @@ class RoutePlanner(private val context: Context, private val files: OfflineFiles
             val reach = if (driving) "25 km of the start" else "4 km of the start"
             "No LRT/MRT trip found with stations within $reach and 4 km of the destination"
         }
-        val access = if (driving) road(listOf(from, best.board.point), mode, avoidTolls) else walk(from, best.board.point)
+        val access = if (driving) road(listOf(from, best.board.point), mode, avoidTolls, preferMainRoads) else walk(from, best.board.point)
         return join(access, best, walk(best.alight.point, to), mode)
     }
 
