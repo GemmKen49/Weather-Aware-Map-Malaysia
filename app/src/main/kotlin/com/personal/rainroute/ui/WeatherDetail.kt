@@ -85,7 +85,7 @@ fun DetailPage(kind: DetailKind, o: Overview, onBack: () -> Unit) {
     val now = System.currentTimeMillis() / 1000
     val c = o.current
     val hours = o.hours
-    val labels = edgeLabels(hours) { WeatherText.hour(it.time) }
+    val labels = hours.map { WeatherText.hour(it.time) }
     val line = MaterialTheme.colorScheme.primary
     val today = o.days.firstOrNull()
 
@@ -104,7 +104,7 @@ fun DetailPage(kind: DetailKind, o: Overview, onBack: () -> Unit) {
                     today?.let { Text("Today: high ${it.max}°, low ${it.min}°") }
                 }
                 Section("Next 24 hours") {
-                    LineChart(hours.map { it.temperature.toDouble() }, labels, line, "°", second = hours.map { it.feelsLike?.toDouble() })
+                    LineChart(hours.map { it.temperature.toDouble() }, labels, line, "°", second = hours.map { it.feelsLike?.toDouble() }, secondName = "feels like")
                     Note("Solid line: temperature. Lighter line: how it feels.")
                 }
                 Section("This week") {
@@ -160,7 +160,7 @@ fun DetailPage(kind: DetailKind, o: Overview, onBack: () -> Unit) {
                     c.gustKmh?.let { Text("Gusts up to $it km/h") }
                 }
                 Section("Next 24 hours") {
-                    LineChart(hours.map { it.windKmh?.toDouble() }, labels, line, " km/h", second = hours.map { it.gustKmh?.toDouble() }, fixedMin = 0.0)
+                    LineChart(hours.map { it.windKmh?.toDouble() }, labels, line, " km/h", second = hours.map { it.gustKmh?.toDouble() }, secondName = "gusts", fixedMin = 0.0)
                     Note("Solid line: wind speed. Lighter line: gusts.")
                     val picks = hours.filterIndexed { i, _ -> i % 4 == 0 }
                     if (picks.any { it.windFrom != null }) {
@@ -216,7 +216,7 @@ fun DetailPage(kind: DetailKind, o: Overview, onBack: () -> Unit) {
                 }
                 Section("Highest each day") {
                     BarChart(
-                        o.days.map { it.uvMax ?: 0.0 }, o.days.map { WeatherText.day(it.time, now) },
+                        o.days.map { it.uvMax ?: 0.0 }, o.days.map { WeatherText.day(it.time, now) }, decimals = 0,
                         color = { _, v -> uvBands.firstOrNull { v <= it.first }?.second ?: uvBands.last().second },
                         minTop = 11.0,
                     )
@@ -234,7 +234,7 @@ fun DetailPage(kind: DetailKind, o: Overview, onBack: () -> Unit) {
                         if (total < 0.05) "No rain recorded" else "%.1f mm in total, heaviest hour %.1f mm".format(total, o.history.maxOf { it.millimeters }),
                         style = MaterialTheme.typography.titleSmall,
                     )
-                    BarChart(o.history.map { it.millimeters }, listOf("24 h ago", "", "now"), { _, _ -> rainBlue }, minTop = 2.0)
+                    BarChart(o.history.map { it.millimeters }, o.history.map { WeatherText.hour(it.time) }, { _, _ -> rainBlue }, minTop = 2.0, unit = " mm", decimals = 1)
                     Note("Model estimate for this spot, not a rain gauge.")
                 }
                 Section("Next 24 hours") {
@@ -244,14 +244,14 @@ fun DetailPage(kind: DetailKind, o: Overview, onBack: () -> Unit) {
                             val h = hours[i]
                             rainColour(Rain.forecastLevel(HourForecast(h.time, h.rainMm ?: 0.0, h.rainChance, h.code))) ?: rainBlue.copy(alpha = 0.4f)
                         },
-                        minTop = 2.0,
+                        minTop = 2.0, unit = " mm", decimals = 1,
                     )
                     Note("Bars are millimetres per hour, coloured like the route: yellow light, orange moderate, red heavy.")
                     Text("Chance of rain", style = MaterialTheme.typography.labelLarge)
                     LineChart(hours.map { it.rainChance.toDouble() }, labels, rainBlue, "%", fixedMin = 0.0, fixedMax = 100.0, height = 100.dp)
                 }
                 Section("This week") {
-                    BarChart(o.days.map { it.rainMm ?: 0.0 }, o.days.map { WeatherText.day(it.time, now) }, { _, _ -> rainBlue }, minTop = 5.0)
+                    BarChart(o.days.map { it.rainMm ?: 0.0 }, o.days.map { WeatherText.day(it.time, now) }, { _, _ -> rainBlue }, minTop = 5.0, unit = " mm", decimals = 1)
                     Note("Total millimetres per day.")
                 }
             }
@@ -264,7 +264,7 @@ fun DetailPage(kind: DetailKind, o: Overview, onBack: () -> Unit) {
                         Note(air.advice)
                     }
                     if (air.hourly.size > 1) Section("Next 24 hours") {
-                        LineChart(air.hourly.map { it.aqi.toDouble() }, edgeLabels(air.hourly) { WeatherText.hour(it.time) }, aqiColour(air.level), "", fixedMin = 0.0)
+                        LineChart(air.hourly.map { it.aqi.toDouble() }, air.hourly.map { WeatherText.hour(it.time) }, aqiColour(air.level), "", fixedMin = 0.0)
                     }
                     Section("Pollutants against the WHO 24 hour guideline") {
                         listOf(
@@ -317,7 +317,7 @@ fun DetailPage(kind: DetailKind, o: Overview, onBack: () -> Unit) {
                 }
                 Section("Next 30 days") {
                     val days = (0..30).map { Moon.at(now + it * 86400L).illumination * 100 }
-                    LineChart(days, listOf("Today", "+15 days", "+30 days"), line, "%", fixedMin = 0.0, fixedMax = 100.0)
+                    LineChart(days, days.indices.map { if (it == 0) "Today" else "+${it}d" }, line, "%", fixedMin = 0.0, fixedMax = 100.0)
                     Note("How much of the moon is lit, day by day. Peaks are full moons, dips are new moons.")
                 }
             }

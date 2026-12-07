@@ -296,6 +296,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         busy = null
         route = null
         routeRain = null
+        alternatives = emptyList()
+        altIndex = 0
     }
 
     // ---- Weather location ----

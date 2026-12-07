@@ -35,6 +35,9 @@ For later updates, upload a new `RainRoute.zip`. **The repository becomes an exa
 - The home screen widget is resizable. Taller widgets add wind, air quality and UV, then the rain outlook, then the next hours; wider ones show more days (up to 7).
 - Buttons and tabs use flat single-colour icons. The weather condition pictures (sun, cloud) are still emoji.
 - Tap any weather detail (temperature, humidity, heat index, wind, pressure, cloud cover, visibility, UV, rain, air quality, sun, moon) to open a full page with its graph and a plain explanation. The weather page itself has no graphs.
+- Graphs have labelled x and y axes. Tap, drag or hover over a graph to read the value at that point.
+- On the Weather page the **Details** card sits below the MET Malaysia forecast and is collapsed until tapped. It has two columns; related figures share one tile (wind and gusts, UV now and today, rain now and today, feels like and heat index).
+- The Weather top bar (place, update time, weather location with **Change**, Refresh) stays at the top while the page scrolls.
 - Every detail has its own flat icon. A quiet animation behind the weather page follows the current weather (sun, stars, clouds, rain, storm, fog); turn it off in Settings.
 - Settings has a Home screen widget editor: colours, text size, and which sections show, with a live preview.
 - Search on the map is a single magnifying glass button.

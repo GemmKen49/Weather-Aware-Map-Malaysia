@@ -20,25 +20,52 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** Three labels under a chart: start, middle and end. */
-@Composable
-private fun AxisLabels(labels: List<String>) {
-    if (labels.isEmpty()) return
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        labels.forEach { Text(it, style = MaterialTheme.typography.labelSmall) }
+private fun tickIndexes(n: Int): List<Int> =
+    if (n <= 1) listOf(0) else minOf(n, 5).let { count -> (0 until count).map { it * (n - 1) / (count - 1) }.distinct() }
+
+private fun fmt(v: Double, decimals: Int) = "%.${decimals}f".format(v)
+
+/** Index of the point nearest to [x] between [left] and [right]. */
+private fun nearest(x: Float, left: Float, right: Float, n: Int): Int =
+    if (n <= 1 || right <= left) 0 else (((x - left) / (right - left)) * (n - 1)).roundToInt().coerceIn(0, n - 1)
+
+/** Reports the x position of a touch, a drag or a mouse hover, without taking the gesture from a parent scroll. */
+private fun Modifier.pickX(key1: Any, key2: Any, onPick: (x: Float, width: Float) -> Unit): Modifier = pointerInput(key1, key2) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent()
+            val change = event.changes.firstOrNull() ?: continue
+            if (event.type == PointerEventType.Press || event.type == PointerEventType.Move) onPick(change.position.x, size.width.toFloat())
+        }
     }
 }
 
-/** Picks start, middle and end from a list, for [AxisLabels]. */
-fun <T> edgeLabels(items: List<T>, text: (T) -> String): List<String> =
-    if (items.size < 3) items.map(text) else listOf(items.first(), items[items.size / 2], items.last()).map(text)
+/** Where to write each x axis label: (index into the points, text). Per point labels are thinned to about five. */
+private fun xTicks(labels: List<String>, n: Int): List<Pair<Float, String>> {
+    if (labels.isEmpty() || n == 0) return emptyList()
+    if (labels.size == n) return tickIndexes(n).map { (if (n <= 1) 0f else it.toFloat() / (n - 1)) to labels[it] }
+    return labels.mapIndexed { i, t -> (if (labels.size <= 1) 0f else i.toFloat() / (labels.size - 1)) to t }.filter { it.second.isNotBlank() }
+}
 
 /**
- * A line chart with a faint fill. Missing points (null) leave a gap. [second] draws a lighter second line on the
- * same scale, such as gusts against wind speed. Low and high values are written above the chart.
+ * A line chart with a faint fill, y axis values on the left and labels along the bottom. Tap, drag or hover to read a
+ * point. Missing points (null) leave a gap. [second] draws a lighter line on the same scale, such as gusts against wind.
+ * [labels] holds one text per point (or a few edge labels).
  */
 @Composable
 fun LineChart(
@@ -48,9 +75,10 @@ fun LineChart(
     unit: String,
     modifier: Modifier = Modifier,
     second: List<Double?>? = null,
+    secondName: String = "also",
     fixedMin: Double? = null,
     fixedMax: Double? = null,
-    height: Dp = 130.dp,
+    height: Dp = 170.dp,
     decimals: Int = 0,
 ) {
     val present = values.filterNotNull() + second.orEmpty().filterNotNull()
@@ -60,24 +88,57 @@ fun LineChart(
     }
     val lo = fixedMin ?: present.min()
     val hi = (fixedMax ?: present.max()).let { if (it - lo < 1e-9) lo + 1.0 else it }
+    val axisDecimals = if (hi - lo < 4 && decimals == 0) 1 else decimals
     val grid = MaterialTheme.colorScheme.outlineVariant
+    val axis = MaterialTheme.colorScheme.outline
+    val textColour = MaterialTheme.colorScheme.onSurfaceVariant
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val labelStyle = TextStyle(color = textColour, fontSize = 10.sp)
+    val yTicks = listOf(hi, (hi + lo) / 2, lo)
+    val yText = yTicks.map { fmt(it, axisDecimals) }
+    val leftPx = yText.maxOf { measurer.measure(it, labelStyle).size.width } + with(density) { 8.dp.toPx() }
+    val n = values.size
+    val rightPx = with(density) { 8.dp.toPx() }
+    var sel by remember(values) { mutableStateOf<Int?>(null) }
+    val perPoint = labels.size == n
+
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        val s = sel
         val shown = values.filterNotNull()
-        if (shown.isNotEmpty()) {
-            Text(
-                "Low ${"%.${decimals}f".format(shown.min())}$unit · High ${"%.${decimals}f".format(shown.max())}$unit",
-                style = MaterialTheme.typography.labelMedium,
-            )
-        }
-        Canvas(Modifier.fillMaxWidth().height(height)) {
-            val pad = 6.dp.toPx()
-            val w = size.width - 2 * pad
-            val h = size.height - 2 * pad
-            fun x(i: Int, n: Int) = pad + if (n <= 1) 0f else w * i / (n - 1)
-            fun y(v: Double) = pad + h * (1f - ((v - lo) / (hi - lo)).toFloat())
-            for (g in 0..2) {
-                val gy = pad + h * g / 2f
-                drawLine(grid, Offset(pad, gy), Offset(size.width - pad, gy), 1.dp.toPx())
+        Text(
+            if (s != null) {
+                (if (perPoint) labels[s] else "Point ${s + 1}") + ": " +
+                    (values[s]?.let { fmt(it, decimals) + unit } ?: "no data") +
+                    (second?.getOrNull(s)?.let { " · $secondName ${fmt(it, decimals)}$unit" } ?: "")
+            } else if (shown.isNotEmpty()) {
+                "Low ${fmt(shown.min(), decimals)}$unit · High ${fmt(shown.max(), decimals)}$unit · tap or hover the graph to read a point"
+            } else "No data",
+            style = MaterialTheme.typography.labelMedium,
+        )
+        Canvas(Modifier.fillMaxWidth().height(height).pickX(n, leftPx) { x, width ->
+            sel = nearest(x, leftPx, width - rightPx, n)
+        }) {
+            val padTop = 8.dp.toPx()
+            val padRight = 8.dp.toPx()
+            val bottom = size.height - 18.dp.toPx()
+            val w = size.width - padRight - leftPx
+            val h = bottom - padTop
+            fun x(i: Int) = leftPx + if (n <= 1) 0f else w * i / (n - 1)
+            fun y(v: Double) = padTop + h * (1f - ((v - lo) / (hi - lo)).toFloat())
+            yTicks.forEachIndexed { i, _ ->
+                val gy = padTop + h * i / 2f
+                drawLine(grid, Offset(leftPx, gy), Offset(size.width - padRight, gy), 1.dp.toPx())
+                val m = measurer.measure(yText[i], labelStyle)
+                drawText(m, topLeft = Offset(leftPx - 6.dp.toPx() - m.size.width, (gy - m.size.height / 2f).coerceIn(0f, size.height - m.size.height)))
+            }
+            drawLine(axis, Offset(leftPx, padTop), Offset(leftPx, bottom), 1.dp.toPx())
+            drawLine(axis, Offset(leftPx, bottom), Offset(size.width - padRight, bottom), 1.dp.toPx())
+            xTicks(labels, n).forEach { (fraction, text) ->
+                val m = measurer.measure(text, labelStyle)
+                val tx = leftPx + w * fraction
+                drawLine(axis, Offset(tx, bottom), Offset(tx, bottom + 3.dp.toPx()), 1.dp.toPx())
+                drawText(m, topLeft = Offset((tx - m.size.width / 2f).coerceIn(0f, size.width - m.size.width), bottom + 4.dp.toPx()))
             }
             fun line(list: List<Double?>, c: Color, fill: Boolean) {
                 val path = Path()
@@ -86,7 +147,7 @@ fun LineChart(
                 var lastX = 0f
                 list.forEachIndexed { i, v ->
                     if (v == null) { open = false; return@forEachIndexed }
-                    val px = x(i, list.size)
+                    val px = x(i)
                     val py = y(v)
                     if (!open) { path.moveTo(px, py); open = true; firstX = px } else path.lineTo(px, py)
                     lastX = px
@@ -94,21 +155,31 @@ fun LineChart(
                 if (fill && list.none { it == null }) {
                     val area = Path().apply {
                         addPath(path)
-                        lineTo(lastX, pad + h); lineTo(firstX, pad + h); close()
+                        lineTo(lastX, bottom); lineTo(firstX, bottom); close()
                     }
                     drawPath(area, c.copy(alpha = 0.14f), style = Fill)
                 }
                 drawPath(path, c, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                if (list.size <= 25) list.forEachIndexed { i, v -> if (v != null) drawCircle(c, 2.5.dp.toPx(), Offset(x(i), y(v))) }
             }
             second?.let { line(it, color.copy(alpha = 0.45f), false) }
             line(values, color, true)
-            values.firstOrNull()?.let { drawCircle(color, 4.dp.toPx(), Offset(x(0, values.size), y(it))) }
+            sel?.let { i ->
+                drawLine(axis, Offset(x(i), padTop), Offset(x(i), bottom), 1.dp.toPx())
+                second?.getOrNull(i)?.let { drawCircle(color.copy(alpha = 0.6f), 5.dp.toPx(), Offset(x(i), y(it))) }
+                values.getOrNull(i)?.let { v ->
+                    drawCircle(Color.White, 7.dp.toPx(), Offset(x(i), y(v)))
+                    drawCircle(color, 5.dp.toPx(), Offset(x(i), y(v)))
+                }
+            }
         }
-        AxisLabels(labels)
     }
 }
 
-/** Vertical bars, one per value, on a scale that starts at zero. */
+/**
+ * Vertical bars on a scale that starts at zero, with y axis values and labels. Tap, drag or hover to read a bar.
+ * [labels] holds one text per bar (or a few edge labels).
+ */
 @Composable
 fun BarChart(
     values: List<Double>,
@@ -116,21 +187,61 @@ fun BarChart(
     color: (Int, Double) -> Color,
     modifier: Modifier = Modifier,
     minTop: Double = 1.0,
-    height: Dp = 100.dp,
+    height: Dp = 150.dp,
+    unit: String = "",
+    decimals: Int = 0,
 ) {
     if (values.isEmpty()) return
-    val top = maxOf(values.max(), minTop).toFloat()
+    val top = maxOf(values.max(), minTop)
     val axis = MaterialTheme.colorScheme.outline
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val labelStyle = TextStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+    val yTicks = listOf(top, top / 2, 0.0)
+    val yText = yTicks.map { fmt(it, decimals) }
+    val leftPx = yText.maxOf { measurer.measure(it, labelStyle).size.width } + with(density) { 8.dp.toPx() }
+    val n = values.size
+    val rightPx = with(density) { 8.dp.toPx() }
+    var sel by remember(values) { mutableStateOf<Int?>(null) }
+    val perBar = labels.size == n
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Canvas(Modifier.fillMaxWidth().height(height)) {
-            val slot = size.width / values.size
-            values.forEachIndexed { i, v ->
-                val bar = size.height * (v.toFloat() / top)
-                if (bar > 0.5f) drawRect(color(i, v), Offset(i * slot + slot * 0.15f, size.height - bar), Size(slot * 0.7f, bar))
+        val s = sel
+        Text(
+            if (s != null) (if (perBar) labels[s] else "Bar ${s + 1}") + ": " + fmt(values[s], decimals) + unit
+            else "Tap or hover the graph to read a value",
+            style = MaterialTheme.typography.labelMedium,
+        )
+        Canvas(Modifier.fillMaxWidth().height(height).pickX(n, leftPx) { x, width ->
+            sel = (((x - leftPx) / (width - rightPx - leftPx)) * n).toInt().coerceIn(0, n - 1)
+        }) {
+            val padTop = 8.dp.toPx()
+            val padRight = 8.dp.toPx()
+            val bottom = size.height - 18.dp.toPx()
+            val h = bottom - padTop
+            val plotW = size.width - padRight - leftPx
+            val slot = plotW / n
+            yTicks.forEachIndexed { i, _ ->
+                val gy = padTop + h * i / 2f
+                drawLine(grid, Offset(leftPx, gy), Offset(size.width - padRight, gy), 1.dp.toPx())
+                val m = measurer.measure(yText[i], labelStyle)
+                drawText(m, topLeft = Offset(leftPx - 6.dp.toPx() - m.size.width, (gy - m.size.height / 2f).coerceIn(0f, size.height - m.size.height)))
             }
-            drawLine(axis, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
+            values.forEachIndexed { i, v ->
+                val bar = h * (v / top).toFloat()
+                val topLeft = Offset(leftPx + i * slot + slot * 0.15f, bottom - bar)
+                if (bar > 0.5f) drawRect(color(i, v), topLeft, Size(slot * 0.7f, bar))
+                if (i == sel) drawRect(axis, Offset(leftPx + i * slot + slot * 0.1f, padTop), Size(slot * 0.8f, h), style = Stroke(1.5.dp.toPx()))
+            }
+            drawLine(axis, Offset(leftPx, padTop), Offset(leftPx, bottom), 1.dp.toPx())
+            drawLine(axis, Offset(leftPx, bottom), Offset(size.width - padRight, bottom), 1.dp.toPx())
+            xTicks(labels, n).forEach { (fraction, text) ->
+                val m = measurer.measure(text, labelStyle)
+                // Bars are centred in their slot, so per bar labels sit under the bar.
+                val tx = if (perBar) leftPx + slot * (fraction * (n - 1) + 0.5f) else leftPx + plotW * fraction
+                drawText(m, topLeft = Offset((tx - m.size.width / 2f).coerceIn(0f, size.width - m.size.width), bottom + 4.dp.toPx()))
+            }
         }
-        AxisLabels(labels)
     }
 }
 

@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.personal.rainroute.core.LinkParser
@@ -101,28 +102,71 @@ private fun Hero(o: Overview, onOpen: (DetailKind) -> Unit) {
         Text("Heat index ${heat.toInt()}° (${Heat.label(heat)}). Drink water and rest in the shade.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)
     }
     val today = o.days.firstOrNull()
-    Section("Details", glyph = Glyph.GAUGE) {
-        Stats(
-            buildList {
-                add(Stat("Feels like", "${c.feelsLike}°", Glyph.THERMO, DetailKind.TEMPERATURE))
-                add(Stat("Humidity", "${c.humidity}%", Glyph.DROP, DetailKind.HUMIDITY))
-                heat?.let { add(Stat("Heat index", "%.0f° · %s".format(it, Heat.label(it)), Glyph.THERMO, DetailKind.HEAT)) }
-                add(Stat("Wind", "${c.windKmh} km/h" + (c.windFrom?.let { " from ${Geo.cardinal(it.toDouble())}" } ?: ""), Glyph.WIND, DetailKind.WIND))
-                c.gustKmh?.let { add(Stat("Gusts", "$it km/h", Glyph.WIND, DetailKind.WIND)) }
-                c.windFrom?.let { add(Stat("Wind direction", "$it°", Glyph.COMPASS, DetailKind.WIND)) }
-                c.pressureHpa?.let { add(Stat("Pressure", "$it hPa", Glyph.GAUGE, DetailKind.PRESSURE)) }
-                c.cloudPercent?.let { add(Stat("Cloud cover", "$it%", Glyph.CLOUD, DetailKind.CLOUD)) }
-                c.visibilityKm?.let { add(Stat("Visibility", if (it >= 10) "${it.toInt()} km" else "%.1f km".format(it), Glyph.EYE, DetailKind.VISIBILITY)) }
-                c.uvIndex?.let { add(Stat("UV now", "%.0f · %s".format(it, WeatherText.uvLabel(it)), Glyph.SUN, DetailKind.UV)) }
-                today?.uvMax?.let { add(Stat("UV today (max)", "%.0f · %s".format(it, WeatherText.uvLabel(it)), Glyph.SUN, DetailKind.UV)) }
-                add(Stat("Rain now", "${c.rainMm} mm", Glyph.RAIN, DetailKind.RAIN))
-                today?.rainMm?.let { add(Stat("Rain today", "%.1f mm".format(it), Glyph.RAIN, DetailKind.RAIN)) }
-            },
-            onOpen,
-        )
-    }
     o.air?.let { AirCard(it, onOpen) }
     SunAndMoon(today, onOpen)
+}
+
+@Composable
+private fun DetailsCard(o: Overview, onOpen: (DetailKind) -> Unit) {
+    val c = o.current
+    val today = o.days.firstOrNull()
+    val heat = Heat.index(c.temperature.toDouble(), c.humidity)?.takeIf { it >= 27 }
+    var open by remember { mutableStateOf(false) }
+    Section {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { open = !open },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            GlyphIcon(Glyph.GAUGE, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
+            Text("Details", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Text(if (open) "▾" else "▸", color = MaterialTheme.colorScheme.primary)
+        }
+        if (open) {
+            Stats(
+                buildList {
+                    add(
+                        Stat(
+                            if (heat != null) "Feels like and heat index" else "Feels like", "${c.feelsLike}°", Glyph.THERMO,
+                            if (heat != null) DetailKind.HEAT else DetailKind.TEMPERATURE,
+                            heat?.let { "Heat index %.0f° · %s".format(it, Heat.label(it)) },
+                        ),
+                    )
+                    add(Stat("Humidity", "${c.humidity}%", Glyph.DROP, DetailKind.HUMIDITY))
+                    add(
+                        Stat(
+                            if (c.gustKmh != null) "Wind and gusts" else "Wind",
+                            "${c.windKmh} km/h" + (c.windFrom?.let { " ${Geo.cardinal(it.toDouble())}" } ?: ""),
+                            Glyph.WIND, DetailKind.WIND,
+                            c.gustKmh?.let { "Gusts $it km/h" },
+                        ),
+                    )
+                    c.pressureHpa?.let { add(Stat("Pressure", "$it hPa", Glyph.GAUGE, DetailKind.PRESSURE)) }
+                    c.cloudPercent?.let { add(Stat("Cloud cover", "$it%", Glyph.CLOUD, DetailKind.CLOUD)) }
+                    c.visibilityKm?.let { add(Stat("Visibility", if (it >= 10) "${it.toInt()} km" else "%.1f km".format(it), Glyph.EYE, DetailKind.VISIBILITY)) }
+                    val uvNow = c.uvIndex
+                    val uvMax = today?.uvMax
+                    if (uvNow != null || uvMax != null) {
+                        add(
+                            Stat(
+                                "UV now and today", uvNow?.let { "%.0f · %s".format(it, WeatherText.uvLabel(it)) } ?: "max %.0f".format(uvMax),
+                                Glyph.SUN, DetailKind.UV,
+                                if (uvNow != null) uvMax?.let { "Today's max %.0f · %s".format(it, WeatherText.uvLabel(it)) } else null,
+                            ),
+                        )
+                    }
+                    add(
+                        Stat(
+                            "Rain now and today", "${c.rainMm} mm", Glyph.RAIN, DetailKind.RAIN,
+                            today?.rainMm?.let { "Today %.1f mm".format(it) },
+                        ),
+                    )
+                },
+                onOpen,
+                columns = 2,
+            )
+        }
+    }
 }
 
 @Composable
@@ -156,12 +200,12 @@ internal fun rainColour(level: RainLevel): Color? = when (level) {
 }
 
 /** One figure in a grid. With [detail] set, tapping it opens that detail's full page. */
-data class Stat(val name: String, val value: String, val glyph: Glyph? = null, val detail: DetailKind? = null)
+data class Stat(val name: String, val value: String, val glyph: Glyph? = null, val detail: DetailKind? = null, val extra: String? = null)
 
 @Composable
-internal fun Stats(items: List<Stat>, onOpen: ((DetailKind) -> Unit)? = null) {
+internal fun Stats(items: List<Stat>, onOpen: ((DetailKind) -> Unit)? = null, columns: Int = 3) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        items.chunked(3).forEach { row ->
+        items.chunked(columns).forEach { row ->
             Row(Modifier.fillMaxWidth()) {
                 row.forEach { stat ->
                     val open = stat.detail?.let { d -> onOpen?.let { f -> { f(d) } } }
@@ -173,9 +217,10 @@ internal fun Stats(items: List<Stat>, onOpen: ((DetailKind) -> Unit)? = null) {
                         stat.glyph?.let { GlyphIcon(it, size = 20.dp, tint = MaterialTheme.colorScheme.primary) }
                         Text(stat.value, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
                         Text(stat.name, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
+                        stat.extra?.let { Text(it, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center) }
                     }
                 }
-                repeat(3 - row.size) { Box(Modifier.weight(1f)) }
+                repeat(columns - row.size) { Box(Modifier.weight(1f)) }
             }
         }
     }
@@ -330,32 +375,36 @@ private fun WeatherContent(vm: AppViewModel) {
     var showState by remember { mutableStateOf(false) }
     var locating by remember { mutableStateOf(false) }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        val local = vm.local
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(local?.value?.area ?: "Weather", style = MaterialTheme.typography.headlineSmall)
-                local?.let {
-                    Text("Updated ${clock(it.fetchedAt)}" + if (it.stale) " · saved copy" else "", style = MaterialTheme.typography.bodySmall)
-                }
-            }
-            TextButton(onClick = { vm.loadWeather(force = true) }) { Text("Refresh") }
-        }
-        Section {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    val local = vm.local
+    Column(Modifier.fillMaxSize()) {
+        // The top bar stays put while the page scrolls under it.
+        Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f), shadowElevation = 4.dp) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Weather location", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    Text(
-                        vm.weatherSpot?.let { "${it.name ?: "Map pin"} · %.4f, %.4f".format(it.point.lat, it.point.lon) } ?: "My location (GPS)",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    Text(local?.value?.area ?: "Weather", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    local?.let {
+                        Text("Updated ${clock(it.fetchedAt)}" + if (it.stale) " · saved copy" else "", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Row(
+                        Modifier.clip(RoundedCornerShape(8.dp)).clickable { locating = true }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        GlyphIcon(Glyph.PIN, size = 14.dp, tint = MaterialTheme.colorScheme.primary)
+                        Text(
+                            vm.weatherSpot?.let { "${it.name ?: "Map pin"} · %.4f, %.4f".format(it.point.lat, it.point.lon) } ?: "My location (GPS)",
+                            Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        Text("Change", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    }
                 }
-                TextButton(onClick = { locating = true }) { Text("Change") }
+                TextButton(onClick = { vm.loadWeather(force = true) }) { Text("Refresh") }
             }
         }
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
         vm.weatherError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
         vm.warnings?.let { cached ->
@@ -393,11 +442,13 @@ private fun WeatherContent(vm: AppViewModel) {
                 }
             }
         }
+        local?.let { DetailsCard(it.value.overview) { d -> vm.detail = d } }
         TextButton(onClick = { choosing = true }) { Text("Warning states: ${mine.joinToString(", ").ifEmpty { "none" }} · Change") }
         Text(
             "Local weather is a model estimate from Open-Meteo. Warnings and state forecast: MET Malaysia via data.gov.my. Area names: Photon.",
             style = MaterialTheme.typography.labelSmall,
         )
+        }
     }
 
     if (locating) WeatherLocationDialog(vm) { locating = false }

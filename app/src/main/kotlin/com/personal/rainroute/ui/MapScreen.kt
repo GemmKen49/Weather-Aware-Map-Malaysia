@@ -176,8 +176,6 @@ private fun PinCard(vm: AppViewModel, target: Target, onSave: () -> Unit) {
                 if (target.placeId == null) OutlinedButton(onClick = onSave) { Text("Save") }
                 if (isWeather) {
                     OutlinedButton(onClick = { vm.setWeatherSpot(null, null, null) }) { Text("Remove weather pin") }
-                } else {
-                    OutlinedButton(onClick = { vm.weatherHere(target) }) { Text("Weather here") }
                 }
             }
         }
@@ -209,7 +207,7 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
         } else if (!routing) {
             if (!vm.searchOpen) {
                 Box(
-                    Modifier.align(Alignment.TopStart).padding(10.dp).size(44.dp)
+                    Modifier.align(Alignment.TopEnd).padding(10.dp).size(44.dp)
                         .shadow(4.dp, CircleShape).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surface)
                         .clickable(onClickLabel = "Search") { vm.searchOpen = true },
