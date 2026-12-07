@@ -38,7 +38,10 @@ For later updates, upload a new `RainRoute.zip`. **The repository becomes an exa
 - Graphs have labelled x and y axes. Tap, drag or hover over a graph to read the value at that point.
 - On the Weather page the **Details** card sits below the MET Malaysia forecast and is collapsed until tapped. It has two columns; related figures share one tile (wind and gusts, UV now and today, rain now and today, feels like and heat index).
 - The Weather top bar (place, update time, weather location with **Change**, Refresh) stays at the top while the page scrolls.
-- Every detail has its own flat icon. A quiet animation behind the weather page follows the current weather (sun, stars, clouds, rain, storm, fog); turn it off in Settings.
+- Every detail has its own flat icon. A quiet animation behind the weather page follows the current weather (sun, stars, soft clouds, rain, storm, fog; there is no snow); turn it off in Settings.
+- Settings is grouped into collapsible sections: Navigation, Alerts, Weather page, Home screen widget, and Data and storage.
+- **Card opacity** (Settings > Weather page, default 30%) makes the cards on the weather page see-through over the animation. 100% is solid.
+- The widget can show a 24 hour graph (temperature, rain chance, wind and gusts, air quality or UV) when it is tall enough, plus a humidity, pressure and visibility line. Android widgets cannot scroll sideways, so the widget fills its space with more sections as it grows; very tall ones get slightly larger text.
 - Settings has a Home screen widget editor: colours, text size, and which sections show, with a live preview.
 - Search on the map is a single magnifying glass button.
 - Tabs, left to right: Compass, Places, Map, Weather, Settings.

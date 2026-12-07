@@ -45,7 +45,6 @@ fun WeatherBackground(sky: SkyKind, isDay: Boolean, modifier: Modifier = Modifie
             SkyKind.FOG -> Color(0xFF90A4AE)
             SkyKind.RAIN -> Color(0xFF546E7A)
             SkyKind.STORM -> Color(0xFF37474F)
-            SkyKind.SNOW -> Color(0xFF90CAF9)
         }
         drawRect(Brush.verticalGradient(listOf(top.copy(alpha = 0.32f), Color.Transparent), 0f, size.height * 0.7f))
 
@@ -66,7 +65,6 @@ fun WeatherBackground(sky: SkyKind, isDay: Boolean, modifier: Modifier = Modifie
                 rain(time, seeds, 55, Color(0xFF64B5F6))
                 lightning(time)
             }
-            SkyKind.SNOW -> snow(time, seeds)
         }
     }
 }
@@ -98,18 +96,28 @@ private fun DrawScope.stars(time: Float, seeds: List<Triple<Float, Float, Float>
     drawCircle(Color(0xFFFFF9C4).copy(alpha = 0.85f * strength), 20.dp.toPx(), moon)
 }
 
+/**
+ * Soft clouds: each is a few overlapping puffs painted with a radial fade, so there are no hard edges. Two depth
+ * layers drift at different speeds, the far one smaller and fainter. Each cloud crosses a whole number of times per loop.
+ */
 private fun DrawScope.clouds(time: Float, seeds: List<Triple<Float, Float, Float>>, count: Int, alpha: Float) {
-    val tint = Color(0xFFCFD8DC).copy(alpha = alpha)
     for (i in 0 until count) {
         val (a, b, c) = seeds[i]
-        val w = (110 + 90 * c).dp.toPx()
+        val far = i % 2 == 1
+        val w = (if (far) 150 + 70 * c else 230 + 110 * c).dp.toPx()
         val travel = size.width + 2 * w
-        val x = ((time * (1 + i % 2) + a) % 1f) * travel - w // one or two crossings per loop
+        val x = ((time * (if (far) 1 else 2) + a) % 1f) * travel - w
         val y = size.height * (0.03f + 0.3f * b)
-        drawCircle(tint, w * 0.28f, Offset(x + w * 0.3f, y))
-        drawCircle(tint, w * 0.36f, Offset(x + w * 0.6f, y - w * 0.1f))
-        drawCircle(tint, w * 0.26f, Offset(x + w * 0.9f, y))
-        drawRect(tint, Offset(x + w * 0.3f, y), Size(w * 0.6f, w * 0.26f))
+        val tint = Color(if (far) 0xFFB0BEC5 else 0xFFECEFF1).copy(alpha = alpha * (if (far) 0.7f else 1f))
+        // Puffs as (x offset, y offset, radius) in fractions of the cloud's width.
+        listOf(
+            Triple(0.25f, 0.06f, 0.26f), Triple(0.45f, -0.04f, 0.32f), Triple(0.68f, 0.02f, 0.28f),
+            Triple(0.5f, 0.1f, 0.34f), Triple(0.85f, 0.08f, 0.2f),
+        ).forEach { (dx, dy, r) ->
+            val centre = Offset(x + w * dx, y + w * dy)
+            val radius = w * r
+            drawCircle(Brush.radialGradient(listOf(tint, tint.copy(alpha = tint.alpha * 0.55f), Color.Transparent), centre, radius), radius, centre)
+        }
     }
 }
 
@@ -149,14 +157,5 @@ private fun DrawScope.fog(time: Float) {
             Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.3f), Color.Transparent), x, x + w),
             Offset(x, y), Size(w, 46.dp.toPx()),
         )
-    }
-}
-
-private fun DrawScope.snow(time: Float, seeds: List<Triple<Float, Float, Float>>) {
-    for (i in 0 until 45) {
-        val (a, b, c) = seeds[i % seeds.size]
-        val fall = (time * (3 + i % 3) + b) % 1f
-        val sway = sin(2 * PI * (time * 2 + c)).toFloat() * 14.dp.toPx()
-        drawCircle(Color.White.copy(alpha = 0.55f), (1.5f + 2f * c).dp.toPx(), Offset(a * size.width + sway, fall * size.height))
     }
 }

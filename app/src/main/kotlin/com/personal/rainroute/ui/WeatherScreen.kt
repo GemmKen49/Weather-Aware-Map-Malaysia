@@ -45,6 +45,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +65,16 @@ import com.personal.rainroute.core.Overview
 import com.personal.rainroute.core.Warning
 import com.personal.rainroute.core.WeatherText
 
+/** How solid cards are, 0 to 1. The weather page sets it from Settings; everywhere else cards stay solid. */
+internal val LocalCardOpacity = compositionLocalOf { 1f }
+
+@Composable
+internal fun cardColours(base: Color = MaterialTheme.colorScheme.surfaceContainerHighest) =
+    CardDefaults.cardColors(containerColor = base.copy(alpha = LocalCardOpacity.current))
+
+@Composable
+internal fun cardElevation() = CardDefaults.cardElevation(if (LocalCardOpacity.current < 1f) 0.dp else 1.dp)
+
 @Composable
 internal fun Section(
     title: String? = null,
@@ -70,7 +82,7 @@ internal fun Section(
     glyph: Glyph? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Card(modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
+    Card(modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), colors = cardColours(), elevation = cardElevation()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             title?.let {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -311,7 +323,8 @@ private fun WarningCard(warning: Warning) {
     Card(
         Modifier.fillMaxWidth().clickable { open = !open },
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        colors = cardColours(MaterialTheme.colorScheme.errorContainer),
+        elevation = cardElevation(),
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -362,7 +375,9 @@ fun WeatherScreen(vm: AppViewModel) {
             WeatherBackground(WeatherText.sky(overview.current.code), overview.current.isDay, Modifier.matchParentSize())
         }
         val detail = vm.detail
-        if (detail != null && overview != null) DetailPage(detail, overview) { vm.detail = null } else WeatherContent(vm)
+        CompositionLocalProvider(LocalCardOpacity provides vm.settings.cardOpacity / 100f) {
+            if (detail != null && overview != null) DetailPage(detail, overview) { vm.detail = null } else WeatherContent(vm)
+        }
     }
 }
 

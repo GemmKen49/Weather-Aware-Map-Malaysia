@@ -23,6 +23,8 @@ data class AppSettings(
     val voice: Boolean = true,
     val radarOverlay: Boolean = false,
     val weatherAnimation: Boolean = true,
+    /** How solid the cards on the weather page are, 10 to 100 percent. */
+    val cardOpacity: Int = 30,
     val states: Set<String> = setOf("Selangor", "Kuala Lumpur"),
 )
 
@@ -42,6 +44,7 @@ class SettingsStore(context: Context) {
             voice = prefs.getBoolean("voice", d.voice),
             radarOverlay = prefs.getBoolean("radarOverlay", d.radarOverlay),
             weatherAnimation = prefs.getBoolean("weatherAnimation", d.weatherAnimation),
+            cardOpacity = prefs.getInt("cardOpacity", d.cardOpacity).coerceIn(10, 100),
             states = prefs.getStringSet("states", null)?.toSet() ?: d.states,
         )
     }
@@ -58,6 +61,7 @@ class SettingsStore(context: Context) {
             .putBoolean("voice", s.voice)
             .putBoolean("radarOverlay", s.radarOverlay)
             .putBoolean("weatherAnimation", s.weatherAnimation)
+            .putInt("cardOpacity", s.cardOpacity.coerceIn(10, 100))
             .putStringSet("states", s.states)
             .apply()
     }

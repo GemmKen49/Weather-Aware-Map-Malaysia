@@ -1,5 +1,13 @@
 package com.personal.rainroute.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import com.personal.rainroute.core.WidgetGraph
 import com.personal.rainroute.data.WidgetTextSize
 import com.personal.rainroute.data.WidgetTheme
 import com.personal.rainroute.data.WidgetStyle
@@ -157,62 +165,108 @@ private fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit)
     }
 }
 
+/** A collapsible group of settings, so the long list stays short until you open what you need. */
+@Composable
+private fun Group(title: String, startOpen: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    var open by rememberSaveable(title) { mutableStateOf(startOpen) }
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { open = !open }.padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Text(if (open) "▾" else "▸", style = MaterialTheme.typography.titleMedium)
+            }
+            if (open) {
+                content()
+                Box(Modifier.padding(bottom = 6.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Label(text: String) = Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+
 @Composable
 fun SettingsScreen(vm: AppViewModel) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::importOffline) }
     val s = vm.settings
     Column(Modifier.fillMaxSize().padding(12.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Offline data", style = MaterialTheme.typography.titleLarge)
-        vm.offlineVersion.let { _ ->
-            OfflineKind.entries.forEach { kind ->
-                val status = if (vm.hasOffline(kind)) "${vm.offlineSize(kind) / 1024 / 1024} MB installed" else "missing"
-                Text("${kind.label}: $status")
+        Text("Settings", style = MaterialTheme.typography.headlineSmall)
+
+        Group("Navigation", startOpen = true) {
+            Toggle("Avoid tolls (car and motorcycle)", s.avoidTolls) { vm.update(s.copy(avoidTolls = it)) }
+            Toggle("Prefer main roads, avoid narrow streets (car and motorcycle)", s.preferMainRoads) { vm.update(s.copy(preferMainRoads = it)) }
+            Toggle("Voice guidance", s.voice) { vm.update(s.copy(voice = it)) }
+            Toggle("Radar layer on map (uses data)", s.radarOverlay) { vm.update(s.copy(radarOverlay = it)) }
+            Text("Map colours: orange roads are expressways, yellow main roads, white local streets.", style = MaterialTheme.typography.bodySmall)
+        }
+
+        Group("Alerts") {
+            Toggle("Rain alerts during trips (uses data)", s.rainAlerts) { vm.update(s.copy(rainAlerts = it)) }
+            Label("Check every")
+            Chips(listOf("5", "10", "15", "30").map { "$it min" }, { it == "${s.checkMinutes} min" }) {
+                vm.update(s.copy(checkMinutes = it.substringBefore(' ').toInt()))
             }
+            Toggle("Haze alerts (air quality above 100)", s.hazeAlerts) { vm.update(s.copy(hazeAlerts = it)) }
         }
-        Button(onClick = { pick.launch(arrayOf("*/*")) }, enabled = vm.busy == null) { Text("Import a data file") }
-        vm.busy?.let { Text(it) }
-        vm.message?.let { Text(it) }
-        Text("Get the files from your repo's \"offline-data\" release.", style = MaterialTheme.typography.bodySmall)
-        Text("Orange roads: expressways. Yellow: main roads. White: local streets.", style = MaterialTheme.typography.bodySmall)
 
-        Text("Trip", style = MaterialTheme.typography.titleLarge)
-        Toggle("Rain alerts during trips (uses data)", s.rainAlerts) { vm.update(s.copy(rainAlerts = it)) }
-        Toggle("Haze alerts (air quality above 100)", s.hazeAlerts) { vm.update(s.copy(hazeAlerts = it)) }
-        Text("Check every")
-        Chips(listOf("5", "10", "15", "30").map { "$it min" }, { it == "${s.checkMinutes} min" }) {
-            vm.update(s.copy(checkMinutes = it.substringBefore(' ').toInt()))
+        Group("Weather page") {
+            Toggle("Animation behind the weather page", s.weatherAnimation) { vm.update(s.copy(weatherAnimation = it)) }
+            Label("Card opacity")
+            Chips(listOf(10, 20, 30, 50, 70, 100).map { "$it%" }, { it == "${s.cardOpacity}%" }) {
+                vm.update(s.copy(cardOpacity = it.removeSuffix("%").toInt()))
+            }
+            Text("Lower is more see-through. 100% is solid cards.", style = MaterialTheme.typography.bodySmall)
         }
-        Toggle("Voice guidance", s.voice) { vm.update(s.copy(voice = it)) }
-        Toggle("Avoid tolls (car and motorcycle)", s.avoidTolls) { vm.update(s.copy(avoidTolls = it)) }
-        Toggle("Prefer main roads, avoid narrow streets (car and motorcycle)", s.preferMainRoads) { vm.update(s.copy(preferMainRoads = it)) }
-        Toggle("Radar layer on map (uses data)", s.radarOverlay) { vm.update(s.copy(radarOverlay = it)) }
-        Toggle("Weather animation behind the weather page", s.weatherAnimation) { vm.update(s.copy(weatherAnimation = it)) }
-        Text("Weather data downloaded this session: ${Net.received.get() / 1024} KB (map radar layer not counted)", style = MaterialTheme.typography.bodySmall)
 
-        Text("Home screen widget", style = MaterialTheme.typography.titleLarge)
-        val w = vm.widgetStyle
-        WidgetPreview(w)
-        Text("Colours")
-        Chips(WidgetTheme.entries.map { it.label }, { it == w.theme.label }) { pick ->
-            vm.updateWidget(w.copy(theme = WidgetTheme.entries.first { it.label == pick }))
+        Group("Home screen widget") {
+            val w = vm.widgetStyle
+            WidgetPreview(w)
+            Label("Colours")
+            Chips(WidgetTheme.entries.map { it.label }, { it == w.theme.label }) { pick ->
+                vm.updateWidget(w.copy(theme = WidgetTheme.entries.first { it.label == pick }))
+            }
+            Label("Text size")
+            Chips(WidgetTextSize.entries.map { it.label }, { it == w.textSize.label }) { pick ->
+                vm.updateWidget(w.copy(textSize = WidgetTextSize.entries.first { it.label == pick }))
+            }
+            Label("Graph (tall widgets)")
+            Chips(WidgetGraph.entries.map { it.label }, { it == w.graph.label }) { pick ->
+                vm.updateWidget(w.copy(graph = WidgetGraph.entries.first { it.label == pick }))
+            }
+            Label("Show")
+            Toggle("Place name and update time", w.showPlace) { vm.updateWidget(w.copy(showPlace = it)) }
+            Toggle("Wind", w.showWind) { vm.updateWidget(w.copy(showWind = it)) }
+            Toggle("Air quality", w.showAir) { vm.updateWidget(w.copy(showAir = it)) }
+            Toggle("UV index", w.showUv) { vm.updateWidget(w.copy(showUv = it)) }
+            Toggle("Humidity, pressure and visibility", w.showExtra) { vm.updateWidget(w.copy(showExtra = it)) }
+            Toggle("Rain outlook", w.showOutlook) { vm.updateWidget(w.copy(showOutlook = it)) }
+            Toggle("Next hours", w.showHours) { vm.updateWidget(w.copy(showHours = it)) }
+            Toggle("Daily forecast", w.showDays) { vm.updateWidget(w.copy(showDays = it)) }
+            Label("Most days to show when the widget is wide")
+            Chips((3..7).map { "$it" }, { it == "${w.maxDays}" }) { vm.updateWidget(w.copy(maxDays = it.toInt())) }
+            Text(
+                "Resize the widget on your home screen. Taller adds wind and air, then details, the rain outlook, the next hours and the graph. Wider shows more days.",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
-        Text("Text size")
-        Chips(WidgetTextSize.entries.map { it.label }, { it == w.textSize.label }) { pick ->
-            vm.updateWidget(w.copy(textSize = WidgetTextSize.entries.first { it.label == pick }))
+
+        Group("Data and storage") {
+            vm.offlineVersion.let { _ ->
+                OfflineKind.entries.forEach { kind ->
+                    val status = if (vm.hasOffline(kind)) "${vm.offlineSize(kind) / 1024 / 1024} MB installed" else "missing"
+                    Text("${kind.label}: $status")
+                }
+            }
+            Button(onClick = { pick.launch(arrayOf("*/*")) }, enabled = vm.busy == null) { Text("Import a data file") }
+            vm.busy?.let { Text(it) }
+            vm.message?.let { Text(it) }
+            Text("Get the files from your repo's \"offline-data\" release.", style = MaterialTheme.typography.bodySmall)
+            Text("Weather data downloaded this session: ${Net.received.get() / 1024} KB (map radar layer not counted)", style = MaterialTheme.typography.bodySmall)
         }
-        Toggle("Place name and update time", w.showPlace) { vm.updateWidget(w.copy(showPlace = it)) }
-        Toggle("Wind", w.showWind) { vm.updateWidget(w.copy(showWind = it)) }
-        Toggle("Air quality", w.showAir) { vm.updateWidget(w.copy(showAir = it)) }
-        Toggle("UV index", w.showUv) { vm.updateWidget(w.copy(showUv = it)) }
-        Toggle("Rain outlook", w.showOutlook) { vm.updateWidget(w.copy(showOutlook = it)) }
-        Toggle("Next hours", w.showHours) { vm.updateWidget(w.copy(showHours = it)) }
-        Toggle("Daily forecast", w.showDays) { vm.updateWidget(w.copy(showDays = it)) }
-        Text("Most days to show when the widget is wide")
-        Chips((3..7).map { "$it" }, { it == "${w.maxDays}" }) { vm.updateWidget(w.copy(maxDays = it.toInt())) }
-        Text(
-            "Resize the widget on your home screen: taller shows wind and air, then the rain outlook, then the next hours. Wider shows more days.",
-            style = MaterialTheme.typography.bodySmall,
-        )
     }
 }
 
@@ -238,8 +292,21 @@ private fun WidgetPreview(w: WidgetStyle) {
             }
             val info = listOfNotNull("Wind 12 km/h from SW".takeIf { w.showWind }, "AQI 64".takeIf { w.showAir }, "UV 7".takeIf { w.showUv })
             if (info.isNotEmpty()) Text(info.joinToString(" · "), color = soft, fontSize = (12 * f).sp)
+            if (w.showExtra) Text("Humidity 78% · 1008 hPa · 9 km", color = soft, fontSize = (12 * f).sp)
             if (w.showOutlook) Text("Light rain likely around 15:00 (60% chance).", color = main, fontSize = (13 * f).sp)
             if (w.showHours) Text("10:00 27°   11:00 28°   12:00 29°   13:00 29°", color = main, fontSize = (12 * f).sp)
+            if (w.graph != WidgetGraph.NONE) {
+                Text(w.graph.label + ", next 24 h", color = soft, fontSize = (11 * f).sp)
+                Canvas(Modifier.fillMaxWidth().height(34.dp)) {
+                    val pts = listOf(0.7f, 0.6f, 0.45f, 0.3f, 0.2f, 0.25f, 0.4f, 0.6f, 0.75f)
+                    val path = Path()
+                    pts.forEachIndexed { i, v ->
+                        val x = size.width * i / (pts.size - 1)
+                        if (i == 0) path.moveTo(x, size.height * v) else path.lineTo(x, size.height * v)
+                    }
+                    drawPath(path, main, style = Stroke(2.dp.toPx()))
+                }
+            }
             if (w.showDays) Text(listOf("Today", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").take(w.maxDays).joinToString("   "), color = main, fontSize = (12 * f).sp)
         }
     }

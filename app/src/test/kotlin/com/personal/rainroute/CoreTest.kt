@@ -315,6 +315,20 @@ class CoreTest {
         assertEquals(1, RouteJson.parseAll("""{"trip":${trip(1.0, 60.0, a)}}""", TravelMode.CAR).size)
     }
 
+    @Test fun widgetGraphSeries() {
+        val hours = (0 until 30).map { HourWeather(it * 3600L, 25 + it % 5, it * 3, 1, windKmh = 8, feelsLike = 28, gustKmh = 14) }
+        val o = Overview(CurrentWeather(27, 30, 80, 5, 0.0, 3, true), hours, emptyList())
+        val temp = WidgetGraphs.series(WidgetGraph.TEMPERATURE, o) { "h$it" }!!
+        assertEquals(24, temp.values.size)
+        assertEquals(28.0, temp.second!![0]!!, 1e-9)
+        assertEquals(100.0, WidgetGraphs.series(WidgetGraph.RAIN, o)!!.max!!, 1e-9)
+        assertEquals(14.0, WidgetGraphs.series(WidgetGraph.WIND, o)!!.second!![3]!!, 1e-9)
+        assertNull(WidgetGraphs.series(WidgetGraph.NONE, o))
+        assertNull(WidgetGraphs.series(WidgetGraph.AIR, o))
+        assertNull(WidgetGraphs.series(WidgetGraph.UV, o))
+        assertEquals(WeatherText.SkyKind.CLOUDY, WeatherText.sky(75))
+    }
+
     @Test fun hazeAlertsOncePerRise() {
         assertFalse(Haze.shouldAlert(1, 0))
         assertTrue(Haze.shouldAlert(2, 0))

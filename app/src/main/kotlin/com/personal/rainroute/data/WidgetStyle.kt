@@ -3,6 +3,7 @@ package com.personal.rainroute.data
 import android.content.Context
 import androidx.annotation.DrawableRes
 import com.personal.rainroute.R
+import com.personal.rainroute.core.WidgetGraph
 
 /** Colour schemes for the home screen widget. Colours are ARGB; [top] and [bottom] draw the preview in Settings. */
 enum class WidgetTheme(
@@ -35,6 +36,9 @@ data class WidgetStyle(
     val showOutlook: Boolean = true,
     val showHours: Boolean = true,
     val showDays: Boolean = true,
+    /** Humidity, pressure and visibility, when the widget is tall enough. */
+    val showExtra: Boolean = true,
+    val graph: WidgetGraph = WidgetGraph.TEMPERATURE,
     /** Most days the widget may show when it is wide enough, 3 to 7. */
     val maxDays: Int = 7,
 )
@@ -54,6 +58,8 @@ class WidgetStyleStore(context: Context) {
             showOutlook = prefs.getBoolean("showOutlook", d.showOutlook),
             showHours = prefs.getBoolean("showHours", d.showHours),
             showDays = prefs.getBoolean("showDays", d.showDays),
+            showExtra = prefs.getBoolean("showExtra", d.showExtra),
+            graph = WidgetGraph.entries.firstOrNull { it.name == prefs.getString("graph", null) } ?: d.graph,
             maxDays = prefs.getInt("maxDays", d.maxDays).coerceIn(3, 7),
         )
     }
@@ -69,6 +75,8 @@ class WidgetStyleStore(context: Context) {
             .putBoolean("showOutlook", s.showOutlook)
             .putBoolean("showHours", s.showHours)
             .putBoolean("showDays", s.showDays)
+            .putBoolean("showExtra", s.showExtra)
+            .putString("graph", s.graph.name)
             .putInt("maxDays", s.maxDays.coerceIn(3, 7))
             .apply()
     }

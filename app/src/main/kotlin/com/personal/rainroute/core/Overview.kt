@@ -195,7 +195,7 @@ object WeatherText {
         }
     }
 
-    enum class SkyKind { CLEAR, PARTLY, CLOUDY, FOG, RAIN, STORM, SNOW }
+    enum class SkyKind { CLEAR, PARTLY, CLOUDY, FOG, RAIN, STORM }
 
     /** Groups a WMO weather code into what the background animation should show. */
     fun sky(code: Int): SkyKind = when (code) {
@@ -204,7 +204,6 @@ object WeatherText {
         3 -> SkyKind.CLOUDY
         45, 48 -> SkyKind.FOG
         in 51..67, in 80..82 -> SkyKind.RAIN
-        in 71..77, 85, 86 -> SkyKind.SNOW
         in 95..99 -> SkyKind.STORM
         else -> SkyKind.CLOUDY
     }

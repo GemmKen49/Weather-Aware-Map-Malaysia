@@ -14,6 +14,8 @@ import com.personal.rainroute.App
 import com.personal.rainroute.trip.HazeAlert
 import com.personal.rainroute.R
 import com.personal.rainroute.core.Geo
+import com.personal.rainroute.core.WidgetGraph
+import com.personal.rainroute.core.WidgetGraphs
 import com.personal.rainroute.core.WeatherText
 import com.personal.rainroute.data.Cached
 import com.personal.rainroute.data.LocalWeather
@@ -93,11 +95,15 @@ class WeatherWidget : AppWidgetProvider() {
             val showInfo = heightDp >= 130 && infoParts.isNotEmpty()
             val showSoon = heightDp >= 170 && style.showOutlook
             val showHours = heightDp >= 230 && style.showHours
+            val showExtra = heightDp >= 200 && style.showExtra
+            val showGraph = heightDp >= 300 && style.graph != WidgetGraph.NONE
+            // A very tall widget gets roomier text and spacing instead of empty space.
+            val roomy = if (heightDp >= 420) 1.15f else 1f
             val dayCount = ((widthDp - 28) / 62).coerceIn(3, style.maxDays)
             val hourCount = ((widthDp - 28) / 52).coerceIn(3, 6)
             val theme = style.theme
             views.setInt(R.id.widget_root, "setBackgroundResource", theme.background)
-            val scale = style.textSize.factor
+            val scale = style.textSize.factor * roomy
             val tempSize = if (heightDp < 90) 28f else if (heightDp < 170) 36f else 46f
             // Main text uses the theme's text colour and the small print its softer one.
             listOf(
@@ -106,7 +112,7 @@ class WeatherWidget : AppWidgetProvider() {
                 views.setTextColor(id, theme.text.toInt())
                 views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_SP, size * scale)
             }
-            listOf(R.id.widget_place to 12f, R.id.widget_detail to 12f, R.id.widget_info to 12f).forEach { (id, size) ->
+            listOf(R.id.widget_place to 12f, R.id.widget_detail to 12f, R.id.widget_info to 12f, R.id.widget_extra to 12f).forEach { (id, size) ->
                 views.setTextColor(id, theme.subText.toInt())
                 views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_SP, size * scale)
             }
@@ -118,6 +124,8 @@ class WeatherWidget : AppWidgetProvider() {
             show(R.id.widget_place, style.showPlace)
             show(R.id.widget_days, showDays)
             show(R.id.widget_info, showInfo && data != null)
+            show(R.id.widget_extra, showExtra && data != null)
+            show(R.id.widget_graph, false)
             show(R.id.widget_soon, showSoon && data != null)
             show(R.id.widget_hours, showHours && data != null)
 
@@ -153,6 +161,27 @@ class WeatherWidget : AppWidgetProvider() {
                     c.uvIndex?.let { "UV ${it.roundToInt()}" }.takeIf { style.showUv },
                 ).joinToString(" · "),
             )
+            views.setTextViewText(
+                R.id.widget_extra,
+                listOfNotNull(
+                    c.humidity.let { "Humidity $it%" },
+                    c.pressureHpa?.let { "$it hPa" },
+                    c.visibilityKm?.let { "Visibility ${if (it >= 10) it.toInt().toString() else "%.1f".format(it)} km" },
+                    c.cloudPercent?.let { "Cloud $it%" },
+                ).joinToString(" · "),
+            )
+            if (showGraph) {
+                val series = WidgetGraphs.series(style.graph, o)
+                if (series != null) {
+                    val density = app.resources.displayMetrics.density
+                    // Keep the picture modest: RemoteViews bitmaps count against a size limit.
+                    val widthPx = ((widthDp - 28) * density).toInt().coerceIn(200, 900)
+                    val heightPx = (if (heightDp >= 420) 140 * density else 100 * density).toInt()
+                    val bitmap = WidgetGraphBitmap.draw(series, widthPx, heightPx, density, scale, theme.text.toInt(), theme.subText.toInt())
+                    views.setImageViewBitmap(R.id.widget_graph, bitmap)
+                    show(R.id.widget_graph, true)
+                }
+            }
             views.setTextViewText(R.id.widget_soon, WeatherText.rainSoon(o, now))
             hourIds.forEachIndexed { i, id ->
                 val h = o.hours.getOrNull(i)
