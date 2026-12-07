@@ -89,6 +89,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var detail by mutableStateOf<DetailKind?>(null)
     var widgetStyle by mutableStateOf(app.widgetStyle.load())
     var searchOpen by mutableStateOf(false)
+    /** The search box text. Kept here (with the results) so it survives switching tabs, until the app is closed. */
+    var searchQuery by mutableStateOf("")
+    var placesQuery by mutableStateOf("")
+    /** Scroll positions and open/closed sections, kept per session: they reset when the app is closed. */
+    val weatherScroll = androidx.compose.foundation.ScrollState(0)
+    val settingsScroll = androidx.compose.foundation.ScrollState(0)
+    val placesList = androidx.compose.foundation.lazy.LazyListState()
+    val expanded = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+    /** The day shown in graphs and the hourly strip: -1 yesterday, 0 today, 1 tomorrow and so on. */
+    var dayOffset by mutableStateOf(0)
     var weatherSpot by mutableStateOf(app.memory.weatherSpot())
         private set
     var mapZoom by mutableStateOf(camera0?.zoom ?: 10.0)

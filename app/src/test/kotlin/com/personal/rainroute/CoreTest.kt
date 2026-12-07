@@ -316,17 +316,35 @@ class CoreTest {
     }
 
     @Test fun widgetGraphSeries() {
-        val hours = (0 until 30).map { HourWeather(it * 3600L, 25 + it % 5, it * 3, 1, windKmh = 8, feelsLike = 28, gustKmh = 14) }
-        val o = Overview(CurrentWeather(27, 30, 80, 5, 0.0, 3, true), hours, emptyList())
-        val temp = WidgetGraphs.series(WidgetGraph.TEMPERATURE, o) { "h$it" }!!
-        assertEquals(24, temp.values.size)
+        val midnight = Days.startOf(0L)
+        val hours = (0 until 48).map { HourWeather(midnight + it * 3600L, 25 + it % 5, it * 2, 1, windKmh = 8, feelsLike = 28, gustKmh = 14) }
+        val o = Overview(CurrentWeather(27, 30, 80, 5, 0.0, 3, true), hours.take(24), emptyList(), allHours = hours)
+        val temp = WidgetGraphs.series(WidgetGraph.TEMPERATURE, o, 0L) { "h$it" }!!
+        assertEquals(24, temp.values.size) // today only, midnight to midnight
         assertEquals(28.0, temp.second!![0]!!, 1e-9)
-        assertEquals(100.0, WidgetGraphs.series(WidgetGraph.RAIN, o)!!.max!!, 1e-9)
-        assertEquals(14.0, WidgetGraphs.series(WidgetGraph.WIND, o)!!.second!![3]!!, 1e-9)
-        assertNull(WidgetGraphs.series(WidgetGraph.NONE, o))
-        assertNull(WidgetGraphs.series(WidgetGraph.AIR, o))
-        assertNull(WidgetGraphs.series(WidgetGraph.UV, o))
+        assertEquals(100.0, WidgetGraphs.series(WidgetGraph.RAIN, o, 0L)!!.max!!, 1e-9)
+        assertEquals(14.0, WidgetGraphs.series(WidgetGraph.WIND, o, 0L)!!.second!![3]!!, 1e-9)
+        assertEquals(24, WidgetGraphs.series(WidgetGraph.RAIN, o, 86_400L)!!.values.size) // tomorrow's hours exist too
+        assertNull(WidgetGraphs.series(WidgetGraph.NONE, o, 0L))
+        assertNull(WidgetGraphs.series(WidgetGraph.AIR, o, 0L))
+        assertNull(WidgetGraphs.series(WidgetGraph.UV, o, 0L))
         assertEquals(WeatherText.SkyKind.CLOUDY, WeatherText.sky(75))
+    }
+
+    @Test fun dayTabs() {
+        val now = 1_796_600_000L // an afternoon in Malaysia
+        val today = Days.startOf(now)
+        // Yesterday, today and the next two days have data; the third day ahead has none.
+        val hours = (-1..2).flatMap { d -> (0 until 24).map { HourWeather(today + d * Days.DAY + it * 3600L, 27, 10, 1) } }
+        val tabs = Days.tabs(hours, now)
+        assertEquals(listOf("Yesterday", "Today", "Tomorrow"), tabs.take(3).map { it.label })
+        assertEquals(4, tabs.size)
+        val expected = java.time.Instant.ofEpochSecond(today + 2 * Days.DAY).atOffset(java.time.ZoneOffset.ofHours(8)).dayOfWeek
+            .getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.US)
+        assertEquals(expected, tabs[3].label)
+        assertEquals(24, Days.hoursOn(hours, tabs[1].start).size)
+        assertEquals(today, tabs[1].start)
+        assertEquals(16 * 3600L, today % Days.DAY) // Malaysian midnight is 16:00 UTC the day before
     }
 
     @Test fun hazeAlertsOncePerRise() {

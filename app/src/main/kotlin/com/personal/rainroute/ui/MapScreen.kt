@@ -1,6 +1,19 @@
 package com.personal.rainroute.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -182,61 +195,80 @@ private fun PinCard(vm: AppViewModel, target: Target, onSave: () -> Unit) {
     }
 }
 
+/**
+ * The search control. Closed it is a round button at the top right. Opening stretches the circle leftwards into the
+ * search bar while the magnifying glass slides to its left end and an X appears at the right end to close it.
+ * The text and results live in the view model, so they are still there after switching tabs.
+ */
 @Composable
-fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
-    val trip by Trip.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    var query by remember { mutableStateOf("") }
-    var saving by remember { mutableStateOf<Target?>(null) }
-    val slot = vm.picking
-    val routing = trip.active || vm.route != null
+private fun BoxScope.SearchBar(vm: AppViewModel) {
+    val open = vm.searchOpen
+    val query = vm.searchQuery
     val tight = PaddingValues(horizontal = 8.dp)
-
-    Box(Modifier.fillMaxSize()) {
-        OfflineMap(
-            vm,
-            route = if (trip.active) trip.route else vm.route,
-            rain = if (trip.active) trip.rain else vm.routeRain,
-            me = if (trip.active) trip.position ?: vm.position else vm.position,
-            follow = trip.active,
-            modifier = Modifier.fillMaxSize(),
-        )
-
-        if (slot != null) {
-            PickBanner(vm, slot, Modifier.align(Alignment.TopCenter))
-        } else if (!routing) {
-            if (!vm.searchOpen) {
+    BoxWithConstraints(Modifier.align(Alignment.TopEnd).fillMaxWidth()) {
+        val full = maxWidth - 20.dp
+        val width by animateDpAsState(if (open) full else 44.dp, tween(300), label = "searchWidth")
+        val progress by animateFloatAsState(if (open) 1f else 0f, tween(300), label = "searchFade")
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(open) {
+            if (open) {
+                delay(250)
+                runCatching { focus.requestFocus() }
+            }
+        }
+        Column(Modifier.align(Alignment.TopEnd).padding(10.dp), horizontalAlignment = Alignment.End) {
+            Row(
+                Modifier.width(width).height(44.dp).shadow(4.dp, CircleShape).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Box(
-                    Modifier.align(Alignment.TopEnd).padding(10.dp).size(44.dp)
-                        .shadow(4.dp, CircleShape).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surface)
-                        .clickable(onClickLabel = "Search") { vm.searchOpen = true },
+                    Modifier.size(44.dp).clickable(enabled = !open, onClickLabel = "Search") { vm.searchOpen = true },
                     contentAlignment = Alignment.Center,
                 ) { GlyphIcon(Glyph.SEARCH, tint = MaterialTheme.colorScheme.onSurface) }
-            } else {
-                Card(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp)) {
-                    Column(Modifier.padding(8.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(onClick = { vm.searchOpen = false }, contentPadding = tight) { Text("▴ Minimize") }
-                        }
-                        OutlinedTextField(
+                if (progress > 0.02f) {
+                    Box(Modifier.weight(1f).alpha(progress), contentAlignment = Alignment.CenterStart) {
+                        BasicTextField(
                             value = query,
-                            onValueChange = { query = it; vm.searchOffline(it) },
-                            label = { Text("Search a place, or paste a link") },
-                            modifier = Modifier.fillMaxWidth(),
-                            maxLines = 3,
+                            onValueChange = { vm.searchQuery = it; vm.searchOffline(it) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                            decorationBox = { inner ->
+                                if (query.isEmpty()) {
+                                    Text("Search a place, or paste a link", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                }
+                                inner()
+                            },
                         )
+                    }
+                    val xColour = MaterialTheme.colorScheme.onSurface
+                    Box(
+                        Modifier.size(44.dp).alpha(progress).clickable(enabled = open, onClickLabel = "Close search") { vm.searchOpen = false },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Canvas(Modifier.size(14.dp)) {
+                            drawLine(xColour, Offset(0f, 0f), Offset(size.width, size.height), 2.dp.toPx(), StrokeCap.Round)
+                            drawLine(xColour, Offset(size.width, 0f), Offset(0f, size.height), 2.dp.toPx(), StrokeCap.Round)
+                        }
+                    }
+                }
+            }
+            if (open && (query.isNotBlank() || !vm.hasOffline(OfflineKind.MAP))) {
+                Card(Modifier.width(width).padding(top = 6.dp)) {
+                    Column(Modifier.padding(8.dp)) {
                         if (query.isNotBlank()) {
                             fun choose(name: String, point: LatLon) {
                                 vm.select(Target(name, point))
-                                query = ""
+                                vm.searchQuery = ""
                                 vm.searchOffline("")
                             }
                             Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
                                 Places.search(vm.places, query, vm.position).take(5).forEach { p ->
                                     SearchRow(p.name, p.category, p.point, vm.position) {
                                         vm.select(p.asTarget())
-                                        query = ""
+                                        vm.searchQuery = ""
                                         vm.searchOffline("")
                                     }
                                 }
@@ -255,9 +287,10 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
                                 TextButton(
                                     onClick = { vm.searchOnline(query) },
                                     enabled = query.trim().length >= PlaceSearch.MIN_QUERY && "://" !in query,
+                                    contentPadding = tight,
                                 ) { Text("Search online") }
-                                TextButton(onClick = { vm.importText(query); query = ""; vm.searchOpen = false }) { Text("Read link") }
-                                TextButton(onClick = { query = ""; vm.searchOffline("") }) { Text("Clear") }
+                                TextButton(onClick = { vm.importText(query); vm.searchQuery = ""; vm.searchOpen = false }, contentPadding = tight) { Text("Read link") }
+                                TextButton(onClick = { vm.searchQuery = ""; vm.searchOffline("") }, contentPadding = tight) { Text("Clear") }
                             }
                         }
                         if (!vm.hasOffline(OfflineKind.MAP)) {
@@ -266,6 +299,33 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
+    val trip by Trip.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var saving by remember { mutableStateOf<Target?>(null) }
+    val slot = vm.picking
+    val routing = trip.active || vm.route != null
+    val tight = PaddingValues(horizontal = 8.dp)
+
+    Box(Modifier.fillMaxSize()) {
+        OfflineMap(
+            vm,
+            route = if (trip.active) trip.route else vm.route,
+            rain = if (trip.active) trip.rain else vm.routeRain,
+            me = if (trip.active) trip.position ?: vm.position else vm.position,
+            follow = trip.active,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        if (slot != null) {
+            PickBanner(vm, slot, Modifier.align(Alignment.TopCenter))
+        } else if (!routing) {
+            SearchBar(vm)
         }
 
         // Compass on top of whatever panel is showing; the panel sits directly on the bottom bar.

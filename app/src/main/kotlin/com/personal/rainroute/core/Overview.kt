@@ -39,6 +39,8 @@ data class AirQuality(
     val aqi: Int, val pm25: Double, val pm10: Double, val ozone: Double,
     val no2: Double, val so2: Double, val co: Double,
     val hourly: List<HourAqi> = emptyList(),
+    /** Every hour the model returned, yesterday included, for the day tabs. */
+    val all: List<HourAqi> = emptyList(),
 ) {
     /** 0 good, 1 moderate, 2 unhealthy for sensitive groups, 3 unhealthy, 4 very unhealthy, 5 hazardous. */
     val level: Int get() = when {
@@ -69,6 +71,8 @@ data class Overview(
     val days: List<DayWeather>,
     val air: AirQuality? = null,
     val history: List<HourRain> = emptyList(),
+    /** Every hour returned, from yesterday to six days ahead, for the day tabs. [hours] is only the next 24. */
+    val allHours: List<HourWeather> = emptyList(),
 )
 
 object WeatherText {
@@ -88,7 +92,7 @@ object WeatherText {
     fun airUrl(p: LatLon): String =
         "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${f(p.lat)}&longitude=${f(p.lon)}" +
             "&current=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide,sulphur_dioxide,carbon_monoxide&hourly=us_aqi" +
-            "&timezone=Asia%2FKuala_Lumpur&timeformat=unixtime&forecast_days=2"
+            "&timezone=Asia%2FKuala_Lumpur&timeformat=unixtime&forecast_days=5&past_days=1"
 
     /** Null when the response has no usable air quality index (the model has gaps). */
     fun parseAir(json: String?, nowEpochSeconds: Long = 0L): AirQuality? {
@@ -99,14 +103,15 @@ object WeatherText {
         val hourly = root.optJSONObject("hourly")
         val times = hourly?.optJSONArray("time")
         val values = hourly?.optJSONArray("us_aqi")
-        val forecast = if (times == null || values == null) emptyList() else
+        val every = if (times == null || values == null) emptyList() else
             (0 until minOf(times.length(), values.length()))
-                .filter { !values.isNull(it) && times.getLong(it) > nowEpochSeconds - 3600 }
-                .take(24).map { HourAqi(times.getLong(it), values.getDouble(it).roundToInt()) }
+                .filter { !values.isNull(it) }
+                .map { HourAqi(times.getLong(it), values.getDouble(it).roundToInt()) }
+        val forecast = every.filter { it.time > nowEpochSeconds - 3600 }.take(24)
         return AirQuality(
             c.getDouble("us_aqi").roundToInt(),
             c.optDouble("pm2_5", 0.0), c.optDouble("pm10", 0.0), c.optDouble("ozone", 0.0),
-            c.optDouble("nitrogen_dioxide", 0.0), c.optDouble("sulphur_dioxide", 0.0), c.optDouble("carbon_monoxide", 0.0), forecast,
+            c.optDouble("nitrogen_dioxide", 0.0), c.optDouble("sulphur_dioxide", 0.0), c.optDouble("carbon_monoxide", 0.0), forecast, every,
         )
     }
 
@@ -122,7 +127,7 @@ object WeatherText {
         val first = indexes.firstOrNull()
         val history = (0 until hTime.length()).filter { hTime.getLong(it) <= nowEpochSeconds && hTime.getLong(it) > nowEpochSeconds - 24 * 3600 }
             .map { HourRain(hTime.getLong(it), h.optJSONArray("precipitation").num(it) ?: 0.0) }
-        val hours = indexes.map {
+        fun hourAt(it: Int) =
             HourWeather(
                 hTime.getLong(it),
                 h.getJSONArray("temperature_2m").optDouble(it, 0.0).roundToInt(),
@@ -139,7 +144,8 @@ object WeatherText {
                 h.optJSONArray("wind_gusts_10m").num(it)?.roundToInt(),
                 h.optJSONArray("wind_direction_10m").num(it)?.roundToInt(),
             )
-        }
+        val hours = indexes.map { hourAt(it) }
+        val allHours = (0 until hTime.length()).map { hourAt(it) }
         val d = root.getJSONObject("daily")
         val dTime = d.getJSONArray("time")
         val today = date(nowEpochSeconds)
@@ -172,7 +178,7 @@ object WeatherText {
             first?.let { h.optJSONArray("visibility").num(it) }?.let { it / 1000.0 },
             first?.let { h.optJSONArray("uv_index").num(it) },
         )
-        return Overview(current, hours, days, parseAir(airJson, nowEpochSeconds), history)
+        return Overview(current, hours, days, parseAir(airJson, nowEpochSeconds), history, allHours)
     }
 
     /**
@@ -294,4 +300,35 @@ object WeatherText {
         in 95..99 -> "⛈️"
         else -> "☁️"
     }
+}
+
+/** One tab of the day picker: Yesterday, Today, Tomorrow, then weekday names. [start] is that day's midnight in Malaysia. */
+data class DayTab(val offset: Int, val label: String, val start: Long)
+
+object Days {
+    private val MALAYSIA = ZoneOffset.ofHours(8)
+    const val DAY = 86_400L
+
+    fun startOf(epochSeconds: Long): Long = Instant.ofEpochSecond(epochSeconds).atOffset(MALAYSIA).toLocalDate().atStartOfDay(MALAYSIA).toEpochSecond()
+
+    /** Yesterday to six days ahead, but only days that have hourly data in [all]. */
+    fun tabs(all: List<HourWeather>, nowEpochSeconds: Long): List<DayTab> {
+        val today = startOf(nowEpochSeconds)
+        return (-1..6).mapNotNull { offset ->
+            val start = today + offset * DAY
+            if (all.none { it.time >= start && it.time < start + DAY }) return@mapNotNull null
+            val label = when (offset) {
+                -1 -> "Yesterday"
+                0 -> "Today"
+                1 -> "Tomorrow"
+                else -> java.time.format.DateTimeFormatter.ofPattern("EEEE", Locale.US).format(Instant.ofEpochSecond(start).atOffset(MALAYSIA))
+            }
+            DayTab(offset, label, start)
+        }
+    }
+
+    /** The hours of one day, midnight to midnight. */
+    fun hoursOn(all: List<HourWeather>, start: Long): List<HourWeather> = all.filter { it.time >= start && it.time < start + DAY }
+
+    fun airOn(all: List<HourAqi>, start: Long): List<HourAqi> = all.filter { it.time >= start && it.time < start + DAY }
 }

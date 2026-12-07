@@ -4,7 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.height
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.personal.rainroute.core.WidgetGraph
@@ -34,7 +33,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Slider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -101,7 +103,6 @@ fun PlaceDialog(
 
 @Composable
 fun PlacesScreen(vm: AppViewModel) {
-    var query by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Place?>(null) }
     var deleting by remember { mutableStateOf<Place?>(null) }
@@ -109,15 +110,15 @@ fun PlacesScreen(vm: AppViewModel) {
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::importPlaces) }
 
     Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(query, { query = it }, label = { Text("Search my places") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(vm.placesQuery, { vm.placesQuery = it }, label = { Text("Search my places") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { adding = true }) { Text("Add") }
             OutlinedButton(onClick = { export.launch("rainroute-places.json") }) { Text("Back up") }
             OutlinedButton(onClick = { import.launch(arrayOf("*/*")) }) { Text("Restore") }
         }
         vm.message?.let { Text(it) }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(Places.search(vm.places, query, vm.position), key = { it.id }) { place ->
+        LazyColumn(state = vm.placesList, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(Places.search(vm.places, vm.placesQuery, vm.position), key = { it.id }) { place ->
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
                         Text(place.name, style = MaterialTheme.typography.titleMedium)
@@ -167,12 +168,12 @@ private fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit)
 
 /** A collapsible group of settings, so the long list stays short until you open what you need. */
 @Composable
-private fun Group(title: String, startOpen: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    var open by rememberSaveable(title) { mutableStateOf(startOpen) }
+private fun Group(vm: AppViewModel, title: String, startOpen: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    val open = vm.expanded["settings:$title"] ?: startOpen
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { open = !open }.padding(vertical = 10.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { vm.expanded["settings:$title"] = !open }.padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -186,6 +187,23 @@ private fun Group(title: String, startOpen: Boolean = false, content: @Composabl
     }
 }
 
+/** A label with a drop down list to pick one of [options]. */
+@Composable
+private fun Dropdown(label: String, options: List<String>, selected: String, onSelect: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        Box {
+            OutlinedButton(onClick = { open = true }) { Text("$selected  ▾") }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                options.forEach { option ->
+                    DropdownMenuItem(text = { Text(option) }, onClick = { onSelect(option); open = false })
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun Label(text: String) = Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
 
@@ -193,10 +211,10 @@ private fun Label(text: String) = Text(text, style = MaterialTheme.typography.la
 fun SettingsScreen(vm: AppViewModel) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::importOffline) }
     val s = vm.settings
-    Column(Modifier.fillMaxSize().padding(12.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(vm.settingsScroll).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Settings", style = MaterialTheme.typography.headlineSmall)
 
-        Group("Navigation", startOpen = true) {
+        Group(vm, "Navigation", startOpen = true) {
             Toggle("Avoid tolls (car and motorcycle)", s.avoidTolls) { vm.update(s.copy(avoidTolls = it)) }
             Toggle("Prefer main roads, avoid narrow streets (car and motorcycle)", s.preferMainRoads) { vm.update(s.copy(preferMainRoads = it)) }
             Toggle("Voice guidance", s.voice) { vm.update(s.copy(voice = it)) }
@@ -204,37 +222,36 @@ fun SettingsScreen(vm: AppViewModel) {
             Text("Map colours: orange roads are expressways, yellow main roads, white local streets.", style = MaterialTheme.typography.bodySmall)
         }
 
-        Group("Alerts") {
+        Group(vm, "Alerts") {
             Toggle("Rain alerts during trips (uses data)", s.rainAlerts) { vm.update(s.copy(rainAlerts = it)) }
-            Label("Check every")
-            Chips(listOf("5", "10", "15", "30").map { "$it min" }, { it == "${s.checkMinutes} min" }) {
+            Dropdown("Check every", listOf("5", "10", "15", "30").map { "$it min" }, "${s.checkMinutes} min") {
                 vm.update(s.copy(checkMinutes = it.substringBefore(' ').toInt()))
             }
             Toggle("Haze alerts (air quality above 100)", s.hazeAlerts) { vm.update(s.copy(hazeAlerts = it)) }
         }
 
-        Group("Weather page") {
+        Group(vm, "Weather page") {
             Toggle("Animation behind the weather page", s.weatherAnimation) { vm.update(s.copy(weatherAnimation = it)) }
-            Label("Card opacity")
-            Chips(listOf(10, 20, 30, 50, 70, 100).map { "$it%" }, { it == "${s.cardOpacity}%" }) {
-                vm.update(s.copy(cardOpacity = it.removeSuffix("%").toInt()))
-            }
-            Text("Lower is more see-through. 100% is solid cards.", style = MaterialTheme.typography.bodySmall)
+            var opacity by remember(s.cardOpacity) { mutableStateOf(s.cardOpacity.toFloat()) }
+            Label("Card opacity: ${opacity.toInt()}%")
+            Slider(
+                value = opacity, onValueChange = { opacity = it },
+                onValueChangeFinished = { vm.update(s.copy(cardOpacity = opacity.toInt())) },
+                valueRange = 0f..100f, steps = 19,
+            )
+            Text("0% is fully see-through, 100% is solid. The weather top bar follows it too.", style = MaterialTheme.typography.bodySmall)
         }
 
-        Group("Home screen widget") {
+        Group(vm, "Home screen widget") {
             val w = vm.widgetStyle
             WidgetPreview(w)
-            Label("Colours")
-            Chips(WidgetTheme.entries.map { it.label }, { it == w.theme.label }) { pick ->
+            Dropdown("Colours", WidgetTheme.entries.map { it.label }, w.theme.label) { pick ->
                 vm.updateWidget(w.copy(theme = WidgetTheme.entries.first { it.label == pick }))
             }
-            Label("Text size")
-            Chips(WidgetTextSize.entries.map { it.label }, { it == w.textSize.label }) { pick ->
+            Dropdown("Text size", WidgetTextSize.entries.map { it.label }, w.textSize.label) { pick ->
                 vm.updateWidget(w.copy(textSize = WidgetTextSize.entries.first { it.label == pick }))
             }
-            Label("Graph (tall widgets)")
-            Chips(WidgetGraph.entries.map { it.label }, { it == w.graph.label }) { pick ->
+            Dropdown("Graph (tall widgets)", WidgetGraph.entries.map { it.label }, w.graph.label) { pick ->
                 vm.updateWidget(w.copy(graph = WidgetGraph.entries.first { it.label == pick }))
             }
             Label("Show")
@@ -246,15 +263,14 @@ fun SettingsScreen(vm: AppViewModel) {
             Toggle("Rain outlook", w.showOutlook) { vm.updateWidget(w.copy(showOutlook = it)) }
             Toggle("Next hours", w.showHours) { vm.updateWidget(w.copy(showHours = it)) }
             Toggle("Daily forecast", w.showDays) { vm.updateWidget(w.copy(showDays = it)) }
-            Label("Most days to show when the widget is wide")
-            Chips((3..7).map { "$it" }, { it == "${w.maxDays}" }) { vm.updateWidget(w.copy(maxDays = it.toInt())) }
+            Dropdown("Most days to show when the widget is wide", (3..7).map { "$it" }, "${w.maxDays}") { vm.updateWidget(w.copy(maxDays = it.toInt())) }
             Text(
                 "Resize the widget on your home screen. Taller adds wind and air, then details, the rain outlook, the next hours and the graph. Wider shows more days.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }
 
-        Group("Data and storage") {
+        Group(vm, "Data and storage") {
             vm.offlineVersion.let { _ ->
                 OfflineKind.entries.forEach { kind ->
                     val status = if (vm.hasOffline(kind)) "${vm.offlineSize(kind) / 1024 / 1024} MB installed" else "missing"
@@ -296,7 +312,7 @@ private fun WidgetPreview(w: WidgetStyle) {
             if (w.showOutlook) Text("Light rain likely around 15:00 (60% chance).", color = main, fontSize = (13 * f).sp)
             if (w.showHours) Text("10:00 27°   11:00 28°   12:00 29°   13:00 29°", color = main, fontSize = (12 * f).sp)
             if (w.graph != WidgetGraph.NONE) {
-                Text(w.graph.label + ", next 24 h", color = soft, fontSize = (11 * f).sp)
+                Text(w.graph.label + ", today", color = soft, fontSize = (11 * f).sp)
                 Canvas(Modifier.fillMaxWidth().height(34.dp)) {
                     val pts = listOf(0.7f, 0.6f, 0.45f, 0.3f, 0.2f, 0.25f, 0.4f, 0.6f, 0.75f)
                     val path = Path()

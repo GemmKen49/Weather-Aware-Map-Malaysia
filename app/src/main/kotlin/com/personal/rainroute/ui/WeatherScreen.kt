@@ -7,7 +7,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Surface
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import com.personal.rainroute.core.DayTab
 import com.personal.rainroute.core.DayWeather
+import com.personal.rainroute.core.Days
+import com.personal.rainroute.core.HourAqi
+import com.personal.rainroute.core.HourWeather
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.FilterChip
 import com.personal.rainroute.core.HourForecast
 import com.personal.rainroute.core.HourRain
 import com.personal.rainroute.core.Heat
@@ -22,6 +29,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -64,6 +72,25 @@ import com.personal.rainroute.core.ParseResult
 import com.personal.rainroute.core.Overview
 import com.personal.rainroute.core.Warning
 import com.personal.rainroute.core.WeatherText
+
+/** The hours the day picker is showing: one day, midnight to midnight, plus the tabs to move between days. */
+internal class DayView(val tabs: List<DayTab>, val tab: DayTab, val hours: List<HourWeather>, val air: List<HourAqi>)
+
+internal fun dayView(o: Overview, offset: Int): DayView {
+    val now = System.currentTimeMillis() / 1000
+    val all = o.allHours.ifEmpty { o.hours }
+    val tabs = Days.tabs(all, now)
+    val tab = tabs.firstOrNull { it.offset == offset } ?: tabs.firstOrNull { it.offset == 0 } ?: DayTab(0, "Today", Days.startOf(now))
+    val air = o.air?.let { Days.airOn(it.all.ifEmpty { it.hourly }, tab.start) }.orEmpty()
+    return DayView(tabs, tab, Days.hoursOn(all, tab.start), air)
+}
+
+@Composable
+internal fun DayTabs(tabs: List<DayTab>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        tabs.forEach { t -> FilterChip(selected = t.offset == selected, onClick = { onSelect(t.offset) }, label = { Text(t.label) }) }
+    }
+}
 
 /** How solid cards are, 0 to 1. The weather page sets it from Settings; everywhere else cards stay solid. */
 internal val LocalCardOpacity = compositionLocalOf { 1f }
@@ -119,14 +146,13 @@ private fun Hero(o: Overview, onOpen: (DetailKind) -> Unit) {
 }
 
 @Composable
-private fun DetailsCard(o: Overview, onOpen: (DetailKind) -> Unit) {
+private fun DetailsCard(o: Overview, open: Boolean, onToggle: () -> Unit, onOpen: (DetailKind) -> Unit) {
     val c = o.current
     val today = o.days.firstOrNull()
     val heat = Heat.index(c.temperature.toDouble(), c.humidity)?.takeIf { it >= 27 }
-    var open by remember { mutableStateOf(false) }
     Section {
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { open = !open },
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onToggle),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -262,11 +288,18 @@ private fun AirCard(air: AirQuality, onOpen: (DetailKind) -> Unit) {
 }
 
 @Composable
-private fun Forecasts(o: Overview) {
+private fun Forecasts(o: Overview, dayOffset: Int, onDay: (Int) -> Unit) {
     val now = System.currentTimeMillis() / 1000
-    Section("Next 24 hours") {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            items(o.hours) { h ->
+    val view = dayView(o, dayOffset)
+    val listState = rememberLazyListState()
+    // Today opens at the current hour; other days open at midnight.
+    LaunchedEffect(view.tab.offset) {
+        listState.scrollToItem(if (view.tab.offset == 0) view.hours.indexOfLast { it.time <= now }.coerceAtLeast(0) else 0)
+    }
+    Section(view.tab.label) {
+        if (view.tabs.size > 1) DayTabs(view.tabs, view.tab.offset, onDay)
+        LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            items(view.hours) { h ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(WeatherText.hour(h.time), style = MaterialTheme.typography.labelMedium)
                     Text(WeatherText.icon(h.code), fontSize = 24.sp)
@@ -318,10 +351,9 @@ private fun kindColour(kind: WarningKind) = when (kind) {
 }
 
 @Composable
-private fun WarningCard(warning: Warning) {
-    var open by remember(warning) { mutableStateOf(false) }
+private fun WarningCard(warning: Warning, open: Boolean, onToggle: () -> Unit) {
     Card(
-        Modifier.fillMaxWidth().clickable { open = !open },
+        Modifier.fillMaxWidth().clickable(onClick = onToggle),
         shape = RoundedCornerShape(20.dp),
         colors = cardColours(MaterialTheme.colorScheme.errorContainer),
         elevation = cardElevation(),
@@ -376,7 +408,7 @@ fun WeatherScreen(vm: AppViewModel) {
         }
         val detail = vm.detail
         CompositionLocalProvider(LocalCardOpacity provides vm.settings.cardOpacity / 100f) {
-            if (detail != null && overview != null) DetailPage(detail, overview) { vm.detail = null } else WeatherContent(vm)
+            if (detail != null && overview != null) DetailPage(detail, overview, vm.dayOffset, { vm.dayOffset = it }) { vm.detail = null } else WeatherContent(vm)
         }
     }
 }
@@ -387,13 +419,13 @@ private fun WeatherContent(vm: AppViewModel) {
     LaunchedEffect(vm.position != null) { vm.loadWeather() }
     val mine = vm.settings.states
     var choosing by remember { mutableStateOf(false) }
-    var showState by remember { mutableStateOf(false) }
+    val showState = vm.expanded["met"] == true
     var locating by remember { mutableStateOf(false) }
 
     val local = vm.local
     Column(Modifier.fillMaxSize()) {
         // The top bar stays put while the page scrolls under it.
-        Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f), shadowElevation = 4.dp) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = LocalCardOpacity.current), shadowElevation = if (LocalCardOpacity.current < 1f) 0.dp else 4.dp) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(local?.value?.area ?: "Weather", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -417,7 +449,7 @@ private fun WeatherContent(vm: AppViewModel) {
             }
         }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp),
+            Modifier.weight(1f).clipToBounds().verticalScroll(vm.weatherScroll).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
         vm.weatherError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -427,19 +459,19 @@ private fun WeatherContent(vm: AppViewModel) {
             if (relevant.isEmpty()) {
                 IconLabel(Glyph.CHECK, "No MET warnings for your states" + if (cached.stale) " (saved copy)" else "")
             } else {
-                relevant.forEach { WarningCard(it) }
+                relevant.forEach { w -> WarningCard(w, vm.expanded["warn:${w.title}"] == true) { vm.expanded["warn:${w.title}"] = vm.expanded["warn:${w.title}"] != true } }
             }
         }
 
         if (local == null) Text("No weather saved yet.") else {
             Hero(local.value.overview) { vm.detail = it }
-            Forecasts(local.value.overview)
+            Forecasts(local.value.overview, vm.dayOffset) { vm.dayOffset = it }
         }
 
         Section {
             Text(
                 (if (showState) "▾ " else "▸ ") + "MET Malaysia state forecast",
-                Modifier.fillMaxWidth().clickable { showState = !showState },
+                Modifier.fillMaxWidth().clickable { vm.expanded["met"] = !showState },
                 style = MaterialTheme.typography.titleSmall,
             )
             if (showState) {
@@ -457,7 +489,7 @@ private fun WeatherContent(vm: AppViewModel) {
                 }
             }
         }
-        local?.let { DetailsCard(it.value.overview) { d -> vm.detail = d } }
+        local?.let { DetailsCard(it.value.overview, vm.expanded["details"] == true, { vm.expanded["details"] = vm.expanded["details"] != true }) { d -> vm.detail = d } }
         TextButton(onClick = { choosing = true }) { Text("Warning states: ${mine.joinToString(", ").ifEmpty { "none" }} · Change") }
         Text(
             "Local weather is a model estimate from Open-Meteo. Warnings and state forecast: MET Malaysia via data.gov.my. Area names: Photon.",

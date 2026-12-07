@@ -40,8 +40,11 @@ For later updates, upload a new `RainRoute.zip`. **The repository becomes an exa
 - The Weather top bar (place, update time, weather location with **Change**, Refresh) stays at the top while the page scrolls.
 - Every detail has its own flat icon. A quiet animation behind the weather page follows the current weather (sun, stars, soft clouds, rain, storm, fog; there is no snow); turn it off in Settings.
 - Settings is grouped into collapsible sections: Navigation, Alerts, Weather page, Home screen widget, and Data and storage.
-- **Card opacity** (Settings > Weather page, default 30%) makes the cards on the weather page see-through over the animation. 100% is solid.
-- The widget can show a 24 hour graph (temperature, rain chance, wind and gusts, air quality or UV) when it is tall enough, plus a humidity, pressure and visibility line. Android widgets cannot scroll sideways, so the widget fills its space with more sections as it grows; very tall ones get slightly larger text.
+- **Card opacity** (Settings > Weather page, a slider from 0 to 100% in 5% steps, default 30%) makes the cards and the top bar on the weather page see-through over the animation.
+- Graphs and the hourly strip show one whole day (midnight to midnight). Tabs switch between Yesterday, Today, Tomorrow and the weekday names (up to six days ahead).
+- Scroll positions on Places, Weather and Settings, which sections are open, and the search text and results are kept while the app is open and reset when you close it.
+- The search button stretches into the search bar and a ✕ closes it.
+- The widget can show a graph of today (midnight to midnight) (temperature, rain chance, wind and gusts, air quality or UV) when it is tall enough, plus a humidity, pressure and visibility line. Android widgets cannot scroll sideways, so the widget fills its space with more sections as it grows; very tall ones get slightly larger text.
 - Settings has a Home screen widget editor: colours, text size, and which sections show, with a live preview.
 - Search on the map is a single magnifying glass button.
 - Tabs, left to right: Compass, Places, Map, Weather, Settings.

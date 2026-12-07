@@ -127,6 +127,13 @@ class WeatherWidget : AppWidgetProvider() {
             show(R.id.widget_extra, showExtra && data != null)
             show(R.id.widget_graph, false)
             show(R.id.widget_soon, showSoon && data != null)
+            // Spare height is shared between the sections that are showing, instead of piling up above and below them.
+            show(R.id.spacer_info, showInfo && data != null)
+            show(R.id.spacer_extra, showExtra && data != null)
+            show(R.id.spacer_soon, showSoon && data != null)
+            show(R.id.spacer_hours, showHours && data != null)
+            show(R.id.spacer_graph, false)
+            show(R.id.spacer_days, showDays)
             show(R.id.widget_hours, showHours && data != null)
 
             val dayIds = listOf(R.id.widget_day1, R.id.widget_day2, R.id.widget_day3, R.id.widget_day4, R.id.widget_day5, R.id.widget_day6, R.id.widget_day7)
@@ -176,10 +183,12 @@ class WeatherWidget : AppWidgetProvider() {
                     val density = app.resources.displayMetrics.density
                     // Keep the picture modest: RemoteViews bitmaps count against a size limit.
                     val widthPx = ((widthDp - 28) * density).toInt().coerceIn(200, 900)
-                    val heightPx = (if (heightDp >= 420) 140 * density else 100 * density).toInt()
+                    // Taller widgets get a taller graph, so there is less spare space left to spread out.
+                    val heightPx = (((heightDp - 300) / 2 + 100).coerceIn(100, 260) * density).toInt()
                     val bitmap = WidgetGraphBitmap.draw(series, widthPx, heightPx, density, scale, theme.text.toInt(), theme.subText.toInt())
                     views.setImageViewBitmap(R.id.widget_graph, bitmap)
                     show(R.id.widget_graph, true)
+                    show(R.id.spacer_graph, true)
                 }
             }
             views.setTextViewText(R.id.widget_soon, WeatherText.rainSoon(o, now))
