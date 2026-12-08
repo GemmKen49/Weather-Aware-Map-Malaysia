@@ -61,6 +61,10 @@ For later updates, upload a new `RainRoute.zip`. **The repository becomes an exa
 - Check rain before leaving, or Start trip for voice guidance and rain alerts with the screen off.
 - Places live only on your phone. Use **Places > Back up** now and then.
 
+## App size
+
+The build is 64-bit only (arm64-v8a) with the NDK installed so Gradle strips debug symbols from the routing and map libraries; before, it shipped two copies, unstripped. The workflow prints the APK size and its 15 biggest files in the run's summary. Android's "App" size and "Data" size are separate: the offline map, routing and search data live under Data. A lower **Max zoom** in *Build offline map data* (14 is about half of 15, 13 smaller still) is the biggest lever on Data.
+
 ## Background refresh
 
 The weather refreshes by itself sharp on the hour (0:00, 1:00, 2:00 ...), updating the widget, the home screen app and the rain and haze alerts. With no internet it simply tries again at the next hour. After the phone restarts, the hours missed while it was off are skipped: one refresh about 3 minutes after boot, then back to the hour. It only runs once you have loaded weather in the app. For on-the-minute timing, allow **Alarms & reminders** for RainRoute in the phone's app settings; without it Android may delay the alarm a few minutes.

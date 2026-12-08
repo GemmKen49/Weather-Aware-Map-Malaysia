@@ -12,6 +12,8 @@ val keystorePath: String? = System.getenv("KEYSTORE_FILE")?.takeIf { it.isNotBla
 android {
     namespace = "com.personal.rainroute"
     compileSdk = 36
+    // A named NDK makes Android Gradle strip debug symbols from the native libraries (they are huge with them).
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "com.personal.rainroute"
@@ -19,7 +21,8 @@ android {
         targetSdk = 35
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        // 64-bit phones only: the routing and map libraries are big, and a 32-bit copy of them doubled the app size.
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
 
     signingConfigs {

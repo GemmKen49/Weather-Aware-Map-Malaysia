@@ -35,6 +35,10 @@ jobs:
             echo "::warning::No signing key secret. Updating the app will require uninstalling it first. See README."
           fi
 
+      - name: Install the NDK (needed to strip the native libraries)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" > /dev/null || echo "::warning::NDK install failed; Gradle will try to fetch it"
+
       - name: Test and build
         env:
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
@@ -42,6 +46,16 @@ jobs:
 
       - name: Collect APK
         run: cp app/build/outputs/apk/debug/app-debug.apk RainRoute.apk
+
+      - name: Report APK size
+        run: |
+          {
+            echo "### APK size"
+            echo "Total: $(du -h RainRoute.apk | cut -f1)"
+            echo '```'
+            unzip -lv RainRoute.apk | sort -k1 -n -r | head -15
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:

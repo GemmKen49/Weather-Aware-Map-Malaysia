@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -45,17 +46,43 @@ private fun nearest(x: Float, left: Float, right: Float, n: Int): Int =
     if (n <= 1 || right <= left) 0 else (((x - left) / (right - left)) * (n - 1)).roundToInt().coerceIn(0, n - 1)
 
 /**
- * Reports the x position of a touch, a drag or a mouse hover. A finger on the graph is consumed, so a parent scroll
- * does not move the screen while the graph is being read; a mouse hover is left alone.
+ * Reports the x position of a touch, a drag or a mouse hover. A finger decides what it is doing once it has moved a
+ * little: sideways reads the graph and keeps the page from scrolling, up or down leaves the gesture to the page's
+ * scroll. A tap without movement reads the point it landed on. A mouse just hovers and never takes the gesture.
  */
 private fun Modifier.pickX(key1: Any, key2: Any, onPick: (x: Float, width: Float) -> Unit): Modifier = pointerInput(key1, key2) {
     awaitPointerEventScope {
+        var startX = 0f
+        var startY = 0f
+        // null: not decided yet, true: reading the graph, false: the page is scrolling
+        var reading: Boolean? = null
         while (true) {
             val event = awaitPointerEvent()
             val change = event.changes.firstOrNull() ?: continue
-            if (event.type == PointerEventType.Press || event.type == PointerEventType.Move) {
-                onPick(change.position.x, size.width.toFloat())
-                if (change.pressed) change.consume()
+            val width = size.width.toFloat()
+            if (change.type == PointerType.Mouse) {
+                if (event.type == PointerEventType.Press || event.type == PointerEventType.Move) onPick(change.position.x, width)
+                continue
+            }
+            when (event.type) {
+                PointerEventType.Press -> {
+                    startX = change.position.x; startY = change.position.y; reading = null
+                }
+                PointerEventType.Move -> if (change.pressed) {
+                    if (reading == null) {
+                        val dx = change.position.x - startX
+                        val dy = change.position.y - startY
+                        if (kotlin.math.hypot(dx, dy) > viewConfiguration.touchSlop) reading = kotlin.math.abs(dx) > kotlin.math.abs(dy)
+                    }
+                    if (reading == true) {
+                        onPick(change.position.x, width)
+                        change.consume()
+                    }
+                }
+                PointerEventType.Release -> {
+                    if (reading == null) onPick(change.position.x, width) // a tap
+                    reading = null
+                }
             }
         }
     }
