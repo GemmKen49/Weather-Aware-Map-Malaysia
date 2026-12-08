@@ -18,4 +18,10 @@ class App : Application() {
     val offline by lazy { OfflineFiles(this) }
     val weather by lazy { WeatherRepository(this) }
     val planner by lazy { RoutePlanner(this, offline) }
+
+    override fun onCreate() {
+        super.onCreate()
+        // Keeps the on-the-hour weather refresh going (it is lost if the system cleared the alarm).
+        com.personal.rainroute.trip.HourlyRefresh.schedule(this)
+    }
 }

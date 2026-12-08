@@ -560,4 +560,11 @@ class CoreTest {
         assertFalse(bare.has("warning"))
         assertEquals(0, bare.getJSONArray("hours").length())
     }
+
+    @Test fun hourSchedule() {
+        assertEquals(3_600_000L, HourSchedule.nextHour(0L))
+        assertEquals(3_600_000L, HourSchedule.nextHour(3_599_999L))
+        assertEquals(7_200_000L, HourSchedule.nextHour(3_600_000L)) // exactly on the hour: wait for the next one
+        assertEquals(1_000L + 180_000L, HourSchedule.afterBoot(1_000L))
+    }
 }

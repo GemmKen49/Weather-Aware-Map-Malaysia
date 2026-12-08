@@ -109,6 +109,8 @@ fun DetailPage(kind: DetailKind, o: Overview, day: Int, onDay: (Int) -> Unit, on
     val c = if (isToday) o.current else DaySummary.of(dayHours, o.current)
     fun hourLabel(time: Long) = if (time >= view.tab.start + Days.DAY) "24:00" else WeatherText.hour(time)
     val labels = hours.map { hourLabel(it.time) }
+    // Today's graphs open on the hour closest to now.
+    val nowAt = if (isToday) closestIndex(hours.map { it.time }, now) else null
     val line = MaterialTheme.colorScheme.primary
     val sunPage = kind == DetailKind.SUN || kind == DetailKind.MOON
     val today = if (sunPage) o.days.firstOrNull() else o.days.firstOrNull { Days.startOf(it.time) == view.tab.start }
@@ -132,7 +134,7 @@ fun DetailPage(kind: DetailKind, o: Overview, day: Int, onDay: (Int) -> Unit, on
                     if (high != null && low != null) Text("${view.tab.label}: high $high°, low $low°")
                 }
                 Section(view.tab.label) {
-                    LineChart(hours.map { it.temperature.toDouble() }, labels, line, "°", second = hours.map { it.feelsLike?.toDouble() }, secondName = "feels like")
+                    LineChart(hours.map { it.temperature.toDouble() }, labels, line, "°", second = hours.map { it.feelsLike?.toDouble() }, secondName = "feels like", initial = nowAt)
                     Note("Solid line: temperature. Lighter line: how it feels.")
                 }
                 Section("This week") {
@@ -150,7 +152,7 @@ fun DetailPage(kind: DetailKind, o: Overview, day: Int, onDay: (Int) -> Unit, on
                     Note("Dry below 30%, comfortable 30 to 60%, humid above 60%.")
                 }
                 Section(view.tab.label) {
-                    LineChart(hours.map { it.humidity?.toDouble() }, labels, line, "%", fixedMin = 0.0, fixedMax = 100.0)
+                    LineChart(hours.map { it.humidity?.toDouble() }, labels, line, "%", fixedMin = 0.0, fixedMax = 100.0, initial = nowAt)
                     Note("High humidity makes heat feel worse, because sweat dries slowly.")
                 }
             }
@@ -176,7 +178,7 @@ fun DetailPage(kind: DetailKind, o: Overview, day: Int, onDay: (Int) -> Unit, on
                 Section(view.tab.label) {
                     LineChart(
                         hours.map { Heat.index(it.temperature.toDouble(), it.humidity ?: c.humidity) ?: it.temperature.toDouble() },
-                        labels, Color(0xFFD84315), "°",
+                        labels, Color(0xFFD84315), "°", initial = nowAt,
                     )
                     Note("Combines temperature and humidity. Where it is cooler than 27 °C the plain temperature is shown.")
                 }
@@ -188,7 +190,7 @@ fun DetailPage(kind: DetailKind, o: Overview, day: Int, onDay: (Int) -> Unit, on
                     c.gustKmh?.let { Text("Gusts up to $it km/h") }
                 }
                 Section(view.tab.label) {
-                    LineChart(hours.map { it.windKmh?.toDouble() }, labels, line, " km/h", second = hours.map { it.gustKmh?.toDouble() }, secondName = "gusts", fixedMin = 0.0)
+                    LineChart(hours.map { it.windKmh?.toDouble() }, labels, line, " km/h", second = hours.map { it.gustKmh?.toDouble() }, secondName = "gusts", fixedMin = 0.0, initial = nowAt)
                     Note("Solid line: wind speed. Lighter line: gusts.")
                     val picks = hours.filterIndexed { i, _ -> i % 4 == 0 }
                     if (picks.any { it.windFrom != null }) {
@@ -203,7 +205,7 @@ fun DetailPage(kind: DetailKind, o: Overview, day: Int, onDay: (Int) -> Unit, on
                     Note("Trend over the next six hours. Average sea level pressure is about 1013 hPa.")
                 }
                 Section(view.tab.label) {
-                    LineChart(hours.map { it.pressureHpa?.toDouble() }, labels, line, " hPa")
+                    LineChart(hours.map { it.pressureHpa?.toDouble() }, labels, line, " hPa", initial = nowAt)
                     Note("Falling pressure often means rain or storms are on the way. Rising pressure means it is clearing.")
                 }
             }
@@ -212,7 +214,7 @@ fun DetailPage(kind: DetailKind, o: Overview, day: Int, onDay: (Int) -> Unit, on
                     Big(c.cloudPercent?.let { "$it%" } ?: "–", c.cloudPercent?.let { if (it < 20) "Clear" else if (it < 60) "Partly cloudy" else if (it < 90) "Mostly cloudy" else "Overcast" })
                 }
                 Section(view.tab.label) {
-                    LineChart(hours.map { it.cloudPercent?.toDouble() }, labels, line, "%", fixedMin = 0.0, fixedMax = 100.0)
+                    LineChart(hours.map { it.cloudPercent?.toDouble() }, labels, line, "%", fixedMin = 0.0, fixedMax = 100.0, initial = nowAt)
                 }
             }
             DetailKind.VISIBILITY -> {
@@ -221,7 +223,7 @@ fun DetailPage(kind: DetailKind, o: Overview, day: Int, onDay: (Int) -> Unit, on
                     Note("Under 4 km usually means haze or smoke. Under 1 km is fog.")
                 }
                 Section(view.tab.label) {
-                    LineChart(hours.map { it.visibilityKm }, labels, line, " km", fixedMin = 0.0, decimals = 1)
+                    LineChart(hours.map { it.visibilityKm }, labels, line, " km", fixedMin = 0.0, decimals = 1, initial = nowAt)
                 }
             }
             DetailKind.UV -> {
@@ -240,13 +242,13 @@ fun DetailPage(kind: DetailKind, o: Overview, day: Int, onDay: (Int) -> Unit, on
                     )
                 }
                 Section(view.tab.label) {
-                    LineChart(hours.map { it.uvIndex }, labels, Color(0xFFF57C00), "", fixedMin = 0.0, decimals = 0)
+                    LineChart(hours.map { it.uvIndex }, labels, Color(0xFFF57C00), "", fixedMin = 0.0, decimals = 0, initial = nowAt)
                 }
                 Section("Highest each day") {
                     BarChart(
                         o.days.map { it.uvMax ?: 0.0 }, o.days.map { WeatherText.day(it.time, now) }, decimals = 0,
                         color = { _, v -> uvBands.firstOrNull { v <= it.first }?.second ?: uvBands.last().second },
-                        minTop = 11.0,
+                        minTop = 11.0, initial = 0,
                     )
                 }
             }
@@ -269,14 +271,14 @@ fun DetailPage(kind: DetailKind, o: Overview, day: Int, onDay: (Int) -> Unit, on
                             val h = hours[i]
                             rainColour(Rain.forecastLevel(HourForecast(h.time, h.rainMm ?: 0.0, h.rainChance, h.code))) ?: rainBlue.copy(alpha = 0.4f)
                         },
-                        minTop = 2.0, unit = " mm", decimals = 1,
+                        minTop = 2.0, unit = " mm", decimals = 1, initial = nowAt,
                     )
                     Note("Bars are millimetres per hour, coloured like the route: yellow light, orange moderate, red heavy.")
                     Text("Chance of rain", style = MaterialTheme.typography.labelLarge)
-                    LineChart(hours.map { it.rainChance.toDouble() }, labels, rainBlue, "%", fixedMin = 0.0, fixedMax = 100.0, height = 100.dp)
+                    LineChart(hours.map { it.rainChance.toDouble() }, labels, rainBlue, "%", fixedMin = 0.0, fixedMax = 100.0, height = 100.dp, initial = nowAt)
                 }
                 Section("This week") {
-                    BarChart(o.days.map { it.rainMm ?: 0.0 }, o.days.map { WeatherText.day(it.time, now) }, { _, _ -> rainBlue }, minTop = 5.0, unit = " mm", decimals = 1)
+                    BarChart(o.days.map { it.rainMm ?: 0.0 }, o.days.map { WeatherText.day(it.time, now) }, { _, _ -> rainBlue }, minTop = 5.0, unit = " mm", decimals = 1, initial = 0)
                     Note("Total millimetres per day.")
                 }
             }
@@ -289,7 +291,7 @@ fun DetailPage(kind: DetailKind, o: Overview, day: Int, onDay: (Int) -> Unit, on
                         Note(air.advice)
                     }
                     if (view.airPlot.size > 1) Section(view.tab.label) {
-                        LineChart(view.airPlot.map { it.aqi.toDouble() }, view.airPlot.map { hourLabel(it.time) }, aqiColour(air.level), "", fixedMin = 0.0)
+                        LineChart(view.airPlot.map { it.aqi.toDouble() }, view.airPlot.map { hourLabel(it.time) }, aqiColour(air.level), "", fixedMin = 0.0, initial = if (isToday) closestIndex(view.airPlot.map { it.time }, now) else null)
                     }
                     if (air.hasPollutants) Section(if (isToday) "Pollutants against the WHO 24 hour guideline" else "${view.tab.label}: average pollutants against the WHO 24 hour guideline") {
                         listOf(
@@ -342,7 +344,7 @@ fun DetailPage(kind: DetailKind, o: Overview, day: Int, onDay: (Int) -> Unit, on
                 }
                 Section("Next 30 days") {
                     val days = (0..30).map { Moon.at(now + it * 86400L).illumination * 100 }
-                    LineChart(days, days.indices.map { if (it == 0) "Today" else "+${it}d" }, line, "%", fixedMin = 0.0, fixedMax = 100.0)
+                    LineChart(days, days.indices.map { if (it == 0) "Today" else "+${it}d" }, line, "%", fixedMin = 0.0, fixedMax = 100.0, initial = 0)
                     Note("How much of the moon is lit, day by day. Peaks are full moons, dips are new moons.")
                 }
             }

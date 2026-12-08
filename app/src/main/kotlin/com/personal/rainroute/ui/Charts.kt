@@ -44,16 +44,25 @@ private fun fmt(v: Double, decimals: Int) = "%.${decimals}f".format(v)
 private fun nearest(x: Float, left: Float, right: Float, n: Int): Int =
     if (n <= 1 || right <= left) 0 else (((x - left) / (right - left)) * (n - 1)).roundToInt().coerceIn(0, n - 1)
 
-/** Reports the x position of a touch, a drag or a mouse hover, without taking the gesture from a parent scroll. */
+/**
+ * Reports the x position of a touch, a drag or a mouse hover. A finger on the graph is consumed, so a parent scroll
+ * does not move the screen while the graph is being read; a mouse hover is left alone.
+ */
 private fun Modifier.pickX(key1: Any, key2: Any, onPick: (x: Float, width: Float) -> Unit): Modifier = pointerInput(key1, key2) {
     awaitPointerEventScope {
         while (true) {
             val event = awaitPointerEvent()
             val change = event.changes.firstOrNull() ?: continue
-            if (event.type == PointerEventType.Press || event.type == PointerEventType.Move) onPick(change.position.x, size.width.toFloat())
+            if (event.type == PointerEventType.Press || event.type == PointerEventType.Move) {
+                onPick(change.position.x, size.width.toFloat())
+                if (change.pressed) change.consume()
+            }
         }
     }
 }
+
+/** Index of the entry in [times] closest to [now], or null when there are none. */
+fun closestIndex(times: List<Long>, now: Long): Int? = times.indices.minByOrNull { kotlin.math.abs(times[it] - now) }
 
 /** Where to write each x axis label: (index into the points, text). Per point labels are thinned to about five. */
 private fun xTicks(labels: List<String>, n: Int): List<Pair<Float, String>> {
@@ -80,6 +89,8 @@ fun LineChart(
     fixedMax: Double? = null,
     height: Dp = 170.dp,
     decimals: Int = 0,
+    /** The point selected when the graph first shows, such as the hour closest to now. */
+    initial: Int? = null,
 ) {
     val present = values.filterNotNull() + second.orEmpty().filterNotNull()
     if (present.isEmpty()) {
@@ -100,7 +111,7 @@ fun LineChart(
     val leftPx = yText.maxOf { measurer.measure(it, labelStyle).size.width } + with(density) { 8.dp.toPx() }
     val n = values.size
     val rightPx = with(density) { 8.dp.toPx() }
-    var sel by remember(values) { mutableStateOf<Int?>(null) }
+    var sel by remember(values, initial) { mutableStateOf(initial?.takeIf { it in values.indices }) }
     val perPoint = labels.size == n
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -190,6 +201,7 @@ fun BarChart(
     height: Dp = 150.dp,
     unit: String = "",
     decimals: Int = 0,
+    initial: Int? = null,
 ) {
     if (values.isEmpty()) return
     val top = maxOf(values.max(), minTop)
@@ -203,7 +215,7 @@ fun BarChart(
     val leftPx = yText.maxOf { measurer.measure(it, labelStyle).size.width } + with(density) { 8.dp.toPx() }
     val n = values.size
     val rightPx = with(density) { 8.dp.toPx() }
-    var sel by remember(values) { mutableStateOf<Int?>(null) }
+    var sel by remember(values, initial) { mutableStateOf(initial?.takeIf { it in values.indices }) }
     val perBar = labels.size == n
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val s = sel

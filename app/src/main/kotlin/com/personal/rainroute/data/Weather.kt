@@ -100,10 +100,20 @@ class WeatherRepository(context: Context) {
         if (!temp.renameTo(overviewsFile)) temp.delete()
     }
 
+    // The saved body is parsed into an Overview on every read (the widget, the app and the home screen all read it), and
+    // parsing a week of hourly data is the most expensive part. The result depends on the clock only through "the next
+    // 24 hours", so a copy is reused for the same save within the same half hour.
+    @Volatile private var parsed: Pair<String, Overview>? = null
+
     private fun read(saved: JSONObject, stale: Boolean): Cached<LocalWeather> {
         val point = LatLon(saved.getDouble("lat"), saved.getDouble("lon"))
         val fetched = saved.getLong("at")
-        return Cached(LocalWeather(saved.getString("area"), point, WeatherText.parse(saved.getString("body"), now(), saved.optString("air").ifEmpty { null })), fetched, stale)
+        val body = saved.getString("body")
+        val air = saved.optString("air").ifEmpty { null }
+        val key = "$fetched|${now() / 1800}|${body.length}|${air?.length}|${saved.optString("area")}"
+        val overview = parsed?.takeIf { it.first == key }?.second
+            ?: WeatherText.parse(body, now(), air).also { parsed = key to it }
+        return Cached(LocalWeather(saved.getString("area"), point, overview), fetched, stale)
     }
 
     /** The saved copy only, for showing something instantly without using data. */

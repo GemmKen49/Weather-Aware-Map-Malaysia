@@ -61,6 +61,12 @@ For later updates, upload a new `RainRoute.zip`. **The repository becomes an exa
 - Check rain before leaving, or Start trip for voice guidance and rain alerts with the screen off.
 - Places live only on your phone. Use **Places > Back up** now and then.
 
+## Background refresh
+
+The weather refreshes by itself sharp on the hour (0:00, 1:00, 2:00 ...), updating the widget, the home screen app and the rain and haze alerts. With no internet it simply tries again at the next hour. After the phone restarts, the hours missed while it was off are skipped: one refresh about 3 minutes after boot, then back to the hour. It only runs once you have loaded weather in the app. For on-the-minute timing, allow **Alarms & reminders** for RainRoute in the phone's app settings; without it Android may delay the alarm a few minutes.
+
+Graphs in the app: a finger on a graph reads it without scrolling the page, and today's graphs open on the hour closest to now.
+
 ## Weather on my own home screen (IPC)
 
 RainRoute can hand its weather to my launcher (`personal-suite`) so the launcher draws it as its own widget, with day tabs, the hourly strip, graphs and a refresh button, without an Android app widget.
