@@ -52,6 +52,11 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/weather_widget_info" />
         </receiver>
+        <!-- Weather for my home screen app (see ipc/WeatherProvider.kt). Read-only, no permission: the apps are signed with different keys. -->
+        <provider
+            android:name=".ipc.WeatherProvider"
+            android:authorities="com.personal.rainroute.weather"
+            android:exported="true" />
         <service
             android:name=".trip.TripService"
             android:exported="false"

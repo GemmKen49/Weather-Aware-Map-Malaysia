@@ -19,7 +19,7 @@
     <FrameLayout android:id="@+id/spacer_info" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" />
     <TextView android:id="@+id/widget_info" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:textColor="#E0F2F1" android:textSize="12sp" android:maxLines="1" android:ellipsize="end" />
     <FrameLayout android:id="@+id/spacer_extra" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" />
-    <TextView android:id="@+id/widget_extra" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:textColor="#E0F2F1" android:textSize="12sp" android:maxLines="1" android:ellipsize="end" android:visibility="gone" />
+    <TextView android:id="@+id/widget_extra" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:textColor="#E0F2F1" android:textSize="12sp" android:maxLines="2" android:ellipsize="end" android:visibility="gone" />
     <FrameLayout android:id="@+id/spacer_soon" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" />
     <TextView android:id="@+id/widget_soon" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:textColor="#FFFFFF" android:textSize="13sp" android:maxLines="2" android:ellipsize="end" />
     <FrameLayout android:id="@+id/spacer_hours" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" />

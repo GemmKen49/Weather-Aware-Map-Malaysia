@@ -42,6 +42,7 @@ private const val UNKNOWN_AREA = "My location"
 private const val MAX_PLACES = 5
 
 class WeatherRepository(context: Context) {
+    private val appContext = context.applicationContext
     private val dir = File(context.filesDir, "weather").apply { mkdirs() }
     private var radar: Pair<Long, RadarFrame>? = null
     private val tiles = HashMap<String, Bitmap>()
@@ -130,6 +131,7 @@ class WeatherRepository(context: Context) {
                 ?: UNKNOWN_AREA
             val fresh = JSONObject().put("lat", point.lat).put("lon", point.lon).put("at", now()).put("area", area).put("custom", custom).put("body", body).put("air", air ?: "")
             storeEntry(fresh)
+            com.personal.rainroute.ipc.WeatherProvider.notifyChanged(appContext)
             read(fresh, false)
         } catch (e: java.io.IOException) {
             // A saved copy of a different place would be misleading, so only reuse one for this place.

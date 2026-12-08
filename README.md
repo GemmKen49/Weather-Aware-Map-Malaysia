@@ -61,6 +61,15 @@ For later updates, upload a new `RainRoute.zip`. **The repository becomes an exa
 - Check rain before leaving, or Start trip for voice guidance and rain alerts with the screen off.
 - Places live only on your phone. Use **Places > Back up** now and then.
 
+## Weather on my own home screen (IPC)
+
+RainRoute can hand its weather to my launcher (`personal-suite`) so the launcher draws it as its own widget, with day tabs, the hourly strip, graphs and a refresh button, without an Android app widget.
+
+- RainRoute exposes a read-only content provider, authority `com.personal.rainroute.weather`. `call("get")` returns the saved forecast as JSON (no network); `call("refresh")` fetches first (up to about 10 s, still obeying the 30 minute cache) and then returns it. The launcher is told through a `ContentObserver` whenever a newer forecast is saved.
+- The provider has **no permission**: the two apps use different signing keys, so a signature permission cannot work. Any app on the phone can read the forecast and the area name. Fine for a personal phone; remove `ipc/WeatherProvider.kt` and its manifest entry to switch it off.
+- The JSON is built in `core/WidgetPayload.kt` (version 1; new fields can be added without breaking the launcher). The launcher side is in its repository: Settings > Launcher > Widgets > Add widgets > RainRoute weather.
+- The Android widget still works as before. Its extra line (humidity, pressure, visibility, cloud) now wraps to two lines instead of cutting off.
+
 ## What needs internet
 
 | Feature | Internet |

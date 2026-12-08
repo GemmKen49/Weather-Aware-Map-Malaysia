@@ -540,4 +540,24 @@ class CoreTest {
         assertEquals(list, Places.decode(Places.encode(list)))
         assertEquals("1", Places.search(list, "mall", null).single().id)
     }
+
+    @Test fun widgetPayloadRoundTrip() {
+        val hours = (0 until 30).map { HourWeather(1_700_000_000L + it * 3600L, 25 + it % 5, it * 3, if (it % 2 == 0) 3 else 61, windKmh = 10, uvIndex = 2.5) }
+        val o = Overview(
+            CurrentWeather(27, 30, 80, 5, 0.0, 3, true, windFrom = 90, gustKmh = 12, pressureHpa = 1008, cloudPercent = 60, visibilityKm = 9.5, uvIndex = 4.0),
+            hours.take(24), listOf(DayWeather(1_700_000_000L, 24, 32, 70, 61)), allHours = hours,
+        )
+        val json = org.json.JSONObject(WidgetPayload.build("Shah Alam", 1_700_000_100L, false, o, "Heavy rain", 1_700_000_200L))
+        assertEquals(WidgetPayload.VERSION, json.getInt("v"))
+        assertEquals("Shah Alam", json.getString("area"))
+        assertEquals("Heavy rain", json.getString("warning"))
+        assertEquals(30, json.getJSONArray("hours").length())
+        assertEquals(1, json.getJSONArray("days").length())
+        assertEquals("E", json.getJSONObject("current").getString("windDir"))
+        assertEquals(1008, json.getJSONObject("current").getInt("pressure"))
+        assertFalse(json.has("air"))
+        val bare = org.json.JSONObject(WidgetPayload.build("X", 1L, true, Overview(o.current, emptyList(), emptyList()), null, 5L))
+        assertFalse(bare.has("warning"))
+        assertEquals(0, bare.getJSONArray("hours").length())
+    }
 }
