@@ -68,7 +68,17 @@ import com.personal.rainroute.core.PlaceSearch
 import com.personal.rainroute.core.Places
 import com.personal.rainroute.data.OfflineKind
 import com.personal.rainroute.data.RouteRain
+import com.personal.rainroute.trip.Recorder
+import com.personal.rainroute.trip.TrackService
 import com.personal.rainroute.trip.Trip
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.border
+import androidx.compose.material3.FilledTonalButton
+import androidx.core.content.ContextCompat
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.compose.ui.text.font.FontWeight
 import com.personal.rainroute.trip.TripService
 import java.time.Instant
 import java.time.ZoneId
@@ -315,7 +325,20 @@ private fun BoxScope.SearchBar(vm: AppViewModel) {
 @Composable
 fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
     val trip by Trip.state.collectAsStateWithLifecycle()
+    val rec by Recorder.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val exportRoute = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")) { it?.let(vm::exportRoute) }
+    // A finished recording is a new saved track.
+    LaunchedEffect(rec.active) { if (!rec.active) vm.refreshTracks() }
+    fun toggleRecording() {
+        if (rec.active) {
+            TrackService.stop(context)
+        } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            vm.message = "Allow location for RainRoute in the phone settings to record a track"
+        } else {
+            TrackService.start(context)
+        }
+    }
     var saving by remember { mutableStateOf<Target?>(null) }
     val slot = vm.picking
     val routing = trip.active || vm.route != null
@@ -328,8 +351,27 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
             rain = if (trip.active) trip.rain else vm.routeRain,
             me = if (trip.active) trip.position ?: vm.position else vm.position,
             follow = trip.active,
+            recording = rec.shape,
             modifier = Modifier.fillMaxSize(),
         )
+
+        // Recording status, the opened track and the radar timeline stack at the top left, clear of the search button.
+        if (slot == null && !vm.searchOpen) {
+            Column(Modifier.align(Alignment.TopStart).padding(10.dp).width(250.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (rec.active) RecordingChip(rec, onStop = { toggleRecording() })
+                vm.shownTrack?.let { id ->
+                    val name = vm.tracks.firstOrNull { it.id == id }?.name ?: "Track"
+                    Row(
+                        Modifier.shadow(4.dp, RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surface).padding(start = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        TextButton(onClick = { vm.hideTrack() }) { Text("Hide") }
+                    }
+                }
+                if (vm.settings.radarOverlay && vm.radarSet != null) RadarBar(vm, Modifier.fillMaxWidth())
+            }
+        }
 
         if (slot != null) {
             PickBanner(vm, slot, Modifier.align(Alignment.TopCenter))
@@ -338,7 +380,7 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
         }
 
         // Compass on top of whatever panel is showing; the panel sits directly on the bottom bar.
-        val note = vm.message ?: trip.message
+        val note = vm.message ?: trip.message ?: rec.message
         val sections = ArrayList<@Composable () -> Unit>()
         if (vm.busy != null || note != null) sections.add {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -348,6 +390,7 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
                 }
                 vm.message?.let { Text(it, Modifier.clickable { vm.message = null }, color = MaterialTheme.colorScheme.error) }
                 trip.message?.let { Text(it, Modifier.clickable { vm.clearTripMessage() }) }
+                rec.message?.let { Text(it, Modifier.clickable { Recorder.state.value = Recorder.state.value.copy(message = null) }) }
             }
         }
         if (trip.active) {
@@ -374,6 +417,20 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
                             Text(TripService.distanceText(p.metersToNext), style = MaterialTheme.typography.headlineMedium)
                             Text(p.nextInstruction, style = MaterialTheme.typography.titleMedium)
                             Text("${TripService.distanceText(p.remainingMeters)} left · ${(p.remainingSeconds / 60).toInt()} min")
+                            trip.speedKmh?.let { v ->
+                                val limit = trip.speedLimit
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Text(
+                                        "%.0f km/h".format(v), style = MaterialTheme.typography.headlineSmall,
+                                        color = if (limit != null && v > limit + 3) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    if (limit != null) {
+                                        Box(Modifier.size(44.dp).border(4.dp, Color(0xFFD32F2F), CircleShape), contentAlignment = Alignment.Center) {
+                                            Text("$limit", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
                         }
                         if (trip.stops.isNotEmpty()) Text("Stops left: ${trip.stops.size}", style = MaterialTheme.typography.bodySmall)
                         trip.rain?.let { RainReport(it) }
@@ -415,6 +472,18 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
                             Text("Times are estimates. Service hours are not checked.", style = MaterialTheme.typography.bodySmall)
                         }
                         vm.routeRain?.let { RainReport(it) }
+                        if (vm.leaveOptions.isNotEmpty()) {
+                            val best = com.personal.rainroute.core.Departure.best(vm.leaveOptions)
+                            Text("When to leave (forecast only). Tap a time to colour the route for it.", style = MaterialTheme.typography.labelMedium)
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                vm.leaveOptions.forEach { o ->
+                                    val wet = if (o.wetKm < 0.5) "dry" else "${o.worst.name.lowercase()}, ${o.wetKm.toInt()} km wet"
+                                    val label = (if (o == best) "★ " else "") + "${o.label} · $wet"
+                                    if (vm.routeRain?.leaveInMinutes == o.offsetMinutes) Button(onClick = { vm.chooseDeparture(o.offsetMinutes) }) { Text(label) }
+                                    else OutlinedButton(onClick = { vm.chooseDeparture(o.offsetMinutes) }) { Text(label) }
+                                }
+                            }
+                        }
                         if (vm.alternatives.size > 1) {
                             Text("Pick a route. The grey lines on the map are the others.", style = MaterialTheme.typography.labelMedium)
                             val best = vm.alternatives.first()
@@ -432,6 +501,9 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Button(onClick = onStartTrip) { Text("Start trip") }
                             OutlinedButton(onClick = { vm.checkRain() }, enabled = vm.busy == null) { Text("Check rain") }
+                            OutlinedButton(onClick = { vm.planDeparture() }, enabled = vm.busy == null && !r.rail) { Text("Best time to leave") }
+                            OutlinedButton(onClick = { vm.showRouteElevation() }, enabled = vm.busy == null) { Text("Elevation") }
+                            OutlinedButton(onClick = { exportRoute.launch("route.gpx") }) { Text("Export GPX") }
                             OutlinedButton(onClick = { vm.panel = true }) { Text("Edit route") }
                         }
                     }
@@ -443,11 +515,13 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             Box(Modifier.fillMaxWidth()) {
                 if (!routing && slot == null) {
-                    Button(
-                        onClick = { vm.position?.let { vm.focus = it } },
-                        enabled = vm.position != null,
-                        modifier = Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp),
-                    ) { IconLabel(Glyph.LOCATE, "Me") }
+                    Column(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilledTonalButton(onClick = { toggleRecording() }) { Text(if (rec.active) "Stop rec" else "● Record") }
+                        Button(
+                            onClick = { vm.position?.let { vm.focus = it } },
+                            enabled = vm.position != null,
+                        ) { IconLabel(Glyph.LOCATE, "Me") }
+                    }
                 }
                 Box(Modifier.align(Alignment.BottomCenter)) { MiniCompass(vm.mapBearing) { vm.resetNorth = true } }
                 if (slot == null) {

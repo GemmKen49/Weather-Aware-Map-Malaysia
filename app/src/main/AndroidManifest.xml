@@ -42,6 +42,22 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="geo" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/gpx+xml" />
+                <data android:mimeType="application/gpx" />
+                <data android:mimeType="application/x-gpx+xml" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/gpx+xml" />
+                <data android:mimeType="application/gpx" />
+            </intent-filter>
         </activity>
         <receiver
             android:name=".widget.WeatherWidget"
@@ -65,6 +81,10 @@
             android:name=".ipc.WeatherProvider"
             android:authorities="com.personal.rainroute.weather"
             android:exported="true" />
+        <service
+            android:name=".trip.TrackService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
         <service
             android:name=".trip.TripService"
             android:exported="false"

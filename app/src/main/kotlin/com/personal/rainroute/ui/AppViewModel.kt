@@ -11,6 +11,17 @@ import com.personal.rainroute.App
 import com.personal.rainroute.trip.HazeAlert
 import com.personal.rainroute.trip.RainChanceAlert
 import com.personal.rainroute.core.DayForecast
+import com.personal.rainroute.core.Departure
+import com.personal.rainroute.core.DepartureOption
+import com.personal.rainroute.core.Elevation
+import com.personal.rainroute.core.ElevationProfile
+import com.personal.rainroute.core.Gpx
+import com.personal.rainroute.core.RadarSet
+import com.personal.rainroute.core.Rain
+import com.personal.rainroute.core.TrackPoint
+import com.personal.rainroute.data.RouteForecast
+import com.personal.rainroute.data.TrackInfo
+import com.personal.rainroute.trip.Recorder
 import com.personal.rainroute.core.Geo
 import com.personal.rainroute.core.LatLon
 import com.personal.rainroute.core.LinkParser
@@ -138,8 +149,26 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var offlineVersion by mutableStateOf(0)
         private set
-    var radarTemplate by mutableStateOf<String?>(null)
+    /** The radar pictures on offer, the one showing, and whether they are playing as an animation. */
+    var radarSet by mutableStateOf<RadarSet?>(null)
         private set
+    var radarIndex by mutableStateOf(0)
+    var radarPlaying by mutableStateOf(false)
+
+    var tracks by mutableStateOf(app.tracks.list())
+        private set
+    /** A saved track drawn on the map, if any. */
+    var shownTrack by mutableStateOf<String?>(null)
+        private set
+    var shownShape by mutableStateOf<List<LatLon>>(emptyList())
+        private set
+    /** A height profile being shown in a dialog, with what it is for. */
+    var elevation by mutableStateOf<ElevationProfile?>(null)
+    var elevationTitle by mutableStateOf("")
+    /** Departure times for the planned route, and which one the rain check assumes. */
+    var leaveOptions by mutableStateOf<List<DepartureOption>>(emptyList())
+        private set
+    private var routeForecast: RouteForecast? = null
 
     private var work: Job? = null
 
@@ -150,6 +179,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         if (settings.radarOverlay) refreshRadar()
+        viewModelScope.launch(Dispatchers.IO) {
+            Recorder.recover(app)?.let { name ->
+                message = "Recovered an unfinished recording as \"$name\""
+                tracks = app.tracks.list()
+            }
+        }
     }
 
     fun hasOffline(kind: OfflineKind) = app.offline.has(kind)
@@ -185,14 +220,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         settings = new
         app.settings.save(new)
         if (radarChanged) {
-            if (new.radarOverlay) refreshRadar() else radarTemplate = null
+            if (new.radarOverlay) refreshRadar() else { radarSet = null; radarPlaying = false }
         }
     }
 
     fun refreshRadar() {
         viewModelScope.launch {
-            runCatching { app.weather.radarFrame() }
-                .onSuccess { if (settings.radarOverlay) radarTemplate = it.tileTemplate }
+            runCatching { app.weather.radarImages() }
+                .onSuccess {
+                    if (!settings.radarOverlay) return@onSuccess
+                    // Stay on the newest real picture unless the person is looking at another one.
+                    val wasLatest = radarSet?.let { old -> radarIndex == old.latest } != false
+                    radarSet = it
+                    if (wasLatest || radarIndex >= it.images.size) radarIndex = it.latest
+                }
                 .onFailure { message = "Radar needs an internet connection" }
         }
     }
@@ -271,6 +312,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             route = null
             routeRain = null
+            resetDeparture()
             panel = true
         }
     }
@@ -279,6 +321,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         routeFrom = null
         route = null
         routeRain = null
+        resetDeparture()
         routeMinimized = false
         alternatives = emptyList()
         altIndex = 0
@@ -289,6 +332,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         altIndex = index
         route = picked
         routeRain = null // the rain check belongs to the route it was made for
+        resetDeparture()
+    }
+
+    private fun resetDeparture() {
+        leaveOptions = emptyList()
+        routeForecast = null
     }
 
     fun removeStop(index: Int) {
@@ -307,6 +356,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         busy = null
         route = null
         routeRain = null
+        resetDeparture()
         alternatives = emptyList()
         altIndex = 0
     }
@@ -364,6 +414,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         panel = false
         route = null
         routeRain = null
+        resetDeparture()
         alternatives = emptyList()
         altIndex = 0
         task("Routing offline") {
@@ -376,6 +427,146 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun checkRain() {
         val r = route ?: return
         task("Checking rain") { routeRain = app.weather.routeRain(r, 0.0) }
+    }
+
+    /** Compares setting off now with setting off up to three hours later, from the hourly forecast. */
+    fun planDeparture() {
+        val r = route ?: return
+        task("Comparing departure times") {
+            val forecast = app.weather.routeForecast(r, 0.0)
+            routeForecast = forecast
+            leaveOptions = Departure.options(forecast.points, forecast.hours)
+            val best = Departure.best(leaveOptions)
+            if (best != null) {
+                if (best.offsetMinutes == 0) routeRain = app.weather.routeRain(r, 0.0) else applyDeparture(best.offsetMinutes, forecast)
+            }
+        }
+    }
+
+    /** Colours the route for a departure [offsetMinutes] from now. Leaving now uses the radar as well. */
+    fun chooseDeparture(offsetMinutes: Int) {
+        val data = routeForecast ?: return
+        if (offsetMinutes == 0) checkRain() else applyDeparture(offsetMinutes, data)
+    }
+
+    private fun applyDeparture(offsetMinutes: Int, data: RouteForecast) {
+        val samples = Departure.samples(data.points, data.hours, offsetMinutes)
+        val label = leaveOptions.firstOrNull { it.offsetMinutes == offsetMinutes }?.label ?: "+$offsetMinutes min"
+        routeRain = RouteRain(
+            samples,
+            "Leaving $label: " + Rain.summary(samples, data.at + offsetMinutes * 60L),
+            data.at, listOf("Forecast only"), offsetMinutes,
+        )
+    }
+
+    // ---- Elevation ----
+
+    fun showRouteElevation() {
+        val r = route ?: return
+        task("Getting heights") {
+            val spots = Elevation.sample(r.shape, r.cumulative)
+            val heights = app.weather.elevations(spots.map { it.first })
+            check(heights.size == spots.size) { "The elevation service gave an incomplete answer" }
+            elevationTitle = "Route to ${routeTo?.name ?: "destination"}"
+            elevation = ElevationProfile(spots.map { it.second }, heights)
+        }
+    }
+
+    fun showTrackElevation(id: String) {
+        val info = tracks.firstOrNull { it.id == id } ?: return
+        task("Getting heights") {
+            val points = withContext(Dispatchers.IO) { app.tracks.points(id) }
+            // Recorded altitude needs no internet; a track without it asks the elevation service.
+            val own = Elevation.fromTrack(points)
+            val profile = own ?: run {
+                val shape = points.map { it.point }
+                val spots = Elevation.sample(shape)
+                val heights = app.weather.elevations(spots.map { it.first })
+                check(heights.size == spots.size) { "The elevation service gave an incomplete answer" }
+                ElevationProfile(spots.map { it.second }, heights)
+            }
+            elevationTitle = info.name
+            elevation = profile
+        }
+    }
+
+    // ---- Tracks and GPX ----
+
+    fun refreshTracks() {
+        tracks = app.tracks.list()
+    }
+
+    fun showTrack(id: String) {
+        val points = runCatching { app.tracks.points(id) }.getOrDefault(emptyList())
+        if (points.size < 2) {
+            message = "Could not read that track"
+            return
+        }
+        shownTrack = id
+        shownShape = points.map { it.point }
+        tab = Tab.MAP
+        trackBounds = shownShape
+    }
+
+    /** Set when a track has just been shown, so the map can zoom to it once. */
+    var trackBounds by mutableStateOf<List<LatLon>?>(null)
+
+    fun hideTrack() {
+        shownTrack = null
+        shownShape = emptyList()
+    }
+
+    fun renameTrack(id: String, name: String) {
+        runCatching { app.tracks.rename(id, name) }.onFailure { message = it.message }
+        refreshTracks()
+    }
+
+    fun deleteTrack(id: String) {
+        app.tracks.delete(id)
+        if (shownTrack == id) hideTrack()
+        refreshTracks()
+    }
+
+    fun exportTrack(uri: Uri, id: String) = task("Exporting") {
+        val text = withContext(Dispatchers.IO) { app.tracks.gpx(id) }
+        write(uri, text)
+        message = "Exported the track as GPX"
+    }
+
+    fun exportRoute(uri: Uri) {
+        val r = route ?: return
+        task("Exporting") {
+            val points = r.shape.map { TrackPoint(it.lat, it.lon) }
+            write(uri, Gpx.write("To ${routeTo?.name ?: "destination"}", points, asRoute = true))
+            message = "Exported the route as GPX"
+        }
+    }
+
+    private suspend fun write(uri: Uri, text: String) = withContext(Dispatchers.IO) {
+        app.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } ?: error("Cannot write file")
+    }
+
+    /** Reads a GPX file: tracks and routes become saved tracks, stand-alone waypoints become saved places. */
+    fun importGpx(uri: Uri) = task("Importing GPX") {
+        val xml = withContext(Dispatchers.IO) {
+            val input = app.contentResolver.openInputStream(uri) ?: error("Cannot read file")
+            input.use { it.readBytes().also { bytes -> require(bytes.size <= 20 * 1024 * 1024) { "That GPX file is too large" } } }
+                .decodeToString()
+        }
+        val file = Gpx.parse(xml)
+        if (file.tracks.isEmpty() && file.waypoints.isEmpty()) error("No tracks or waypoints found in that file")
+        val saved = withContext(Dispatchers.IO) { file.tracks.map { app.tracks.save(it.name, it.points) } }
+        val known = places
+        val fresh = file.waypoints.filter { w -> known.none { it.name == w.name && Geo.distance(it.point, w.point) < SAME_SPOT_M } }
+        if (fresh.isNotEmpty()) {
+            persist(places + fresh.map { Place(UUID.randomUUID().toString(), it.name, "Other", it.point, it.note) })
+        }
+        refreshTracks()
+        message = listOfNotNull(
+            saved.size.takeIf { it > 0 }?.let { "$it track(s)" },
+            fresh.size.takeIf { it > 0 }?.let { "$it place(s)" },
+        ).joinToString(" and ").ifEmpty { "Nothing new in that file" }.let { "Imported $it" }
+        if (saved.size == 1) showTrack(saved.first().id)
     }
 
     fun prepareTrip(): Boolean {

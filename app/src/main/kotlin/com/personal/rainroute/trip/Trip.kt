@@ -15,6 +15,9 @@ data class TripState(
     val position: LatLon? = null,
     val progress: Progress? = null,
     val rain: RouteRain? = null,
+    /** Speed from the GPS, and the posted limit of the road if it is known. */
+    val speedKmh: Double? = null,
+    val speedLimit: Int? = null,
     val message: String? = null,
 )
 

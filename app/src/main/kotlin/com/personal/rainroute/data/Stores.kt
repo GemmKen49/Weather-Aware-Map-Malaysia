@@ -25,6 +25,8 @@ data class AppSettings(
     val checkMinutes: Int = 10,
     val voice: Boolean = true,
     val radarOverlay: Boolean = false,
+    /** Looks up posted speed limits on the road ahead during a trip (online, a few KB). */
+    val speedLimits: Boolean = true,
     val weatherAnimation: Boolean = true,
     /** How solid the cards on the weather page are, 0 to 100 percent. */
     val cardOpacity: Int = 30,
@@ -48,6 +50,7 @@ class SettingsStore(context: Context) {
             checkMinutes = prefs.getInt("checkMinutes", d.checkMinutes),
             voice = prefs.getBoolean("voice", d.voice),
             radarOverlay = prefs.getBoolean("radarOverlay", d.radarOverlay),
+            speedLimits = prefs.getBoolean("speedLimits", d.speedLimits),
             weatherAnimation = prefs.getBoolean("weatherAnimation", d.weatherAnimation),
             cardOpacity = prefs.getInt("cardOpacity", d.cardOpacity).coerceIn(0, 100),
             states = prefs.getStringSet("states", null)?.toSet() ?: d.states,
@@ -67,6 +70,7 @@ class SettingsStore(context: Context) {
             .putInt("checkMinutes", s.checkMinutes)
             .putBoolean("voice", s.voice)
             .putBoolean("radarOverlay", s.radarOverlay)
+            .putBoolean("speedLimits", s.speedLimits)
             .putBoolean("weatherAnimation", s.weatherAnimation)
             .putInt("cardOpacity", s.cardOpacity.coerceIn(0, 100))
             .putStringSet("states", s.states)

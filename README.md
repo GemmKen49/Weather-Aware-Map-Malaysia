@@ -61,6 +61,15 @@ For later updates, upload a new `RainRoute.zip`. **The repository becomes an exa
 - Check rain before leaving, or Start trip for voice guidance and rain alerts with the screen off.
 - Places live only on your phone. Use **Places > Back up** now and then.
 
+## Tracks, GPX, radar and route extras
+
+- **Record a track:** *Record* on the map (bottom left) saves your GPS track with the screen off, one point at least every 4 m, with altitude and time. Stop it from the map or the notification. If the app or phone dies mid-ride, the unfinished recording is saved as "Recovered ..." the next time the app opens. Tracks live in **Places > Tracks**: show on the map, heights, export as GPX, rename, delete.
+- **GPX:** *Import GPX* in Places > Tracks, or open a .gpx file from a file manager or share it to RainRoute. Tracks and routes become saved tracks; stand-alone waypoints become saved places (skipping ones you already have). A planned route can be exported with *Export GPX* in the route panel.
+- **Elevation:** *Elevation* in the route panel shows climb, descent and a height graph. The offline routing data has no heights, so a route asks Open-Meteo's elevation service when you press it (one small request). Recorded tracks use their own GPS altitude and need no internet. Climbing ignores bumps under 3 m.
+- **Best time to leave:** in the route panel, compares leaving now with leaving up to 3 hours later using the hourly forecast at points along the route, picks the driest (the earliest if tied, marked with a star) and colours the route for the one you tap. Forecast only: radar is used only for leaving now.
+- **Radar:** with the radar layer on (Settings > Navigation) the map has a timeline with Play/Pause and a slider over about 2 hours of past pictures (plus a short forecast when RainViewer provides one). Pictures load as they are first shown, so the first loop uses a little data.
+- **Speed:** trips show your GPS speed. For cars and motorcycles the posted limit appears beside it when known (turns the speed red when over). Limits come from OpenStreetMap tags through the Overpass service, fetched about 4 km ahead (a few KB each, retried a minute later when offline) and are only as complete as the map: many roads have no limit tagged, and then nothing is shown. Switch off in Settings > Navigation.
+
 ## App size
 
 The build is 64-bit only (arm64-v8a) with the NDK installed so Gradle strips debug symbols from the routing and map libraries; before, it shipped two copies, unstripped. The workflow prints the APK size and its 15 biggest files in the run's summary. Android's "App" size and "Data" size are separate: the offline map, routing and search data live under Data. A lower **Max zoom** in *Build offline map data* (14 is about half of 15, 13 smaller still) is the biggest lever on Data.

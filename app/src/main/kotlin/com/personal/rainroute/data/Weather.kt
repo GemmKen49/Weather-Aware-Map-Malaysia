@@ -4,6 +4,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.personal.rainroute.core.DayForecast
+import com.personal.rainroute.core.Elevation
+import com.personal.rainroute.core.HourForecast
+import com.personal.rainroute.core.LimitWay
+import com.personal.rainroute.core.RadarSet
+import com.personal.rainroute.core.RoutePoint
+import com.personal.rainroute.core.SpeedLimit
 import com.personal.rainroute.core.Geo
 import com.personal.rainroute.core.LatLon
 import com.personal.rainroute.core.MetMalaysia
@@ -33,7 +39,13 @@ data class RadarFrame(val host: String, val path: String, val time: Long) {
     val tileTemplate: String get() = "$host$path/256/{z}/{x}/{y}/2/1_0.png"
 }
 
-data class RouteRain(val samples: List<RainSample>, val summary: String, val checkedAt: Long, val problems: List<String>)
+data class RouteRain(
+    val samples: List<RainSample>, val summary: String, val checkedAt: Long, val problems: List<String>,
+    /** Minutes after [checkedAt] that this check assumes you set off. */
+    val leaveInMinutes: Int = 0,
+)
+
+data class RouteForecast(val points: List<RoutePoint>, val hours: List<List<HourForecast>>, val at: Long)
 
 private fun now() = System.currentTimeMillis() / 1000
 
@@ -44,7 +56,6 @@ private const val MAX_PLACES = 5
 class WeatherRepository(context: Context) {
     private val appContext = context.applicationContext
     private val dir = File(context.filesDir, "weather").apply { mkdirs() }
-    private var radar: Pair<Long, RadarFrame>? = null
     private val tiles = HashMap<String, Bitmap>()
     private val radarLock = Mutex()
 
@@ -160,15 +171,24 @@ class WeatherRepository(context: Context) {
 
     suspend fun radarFrame(): RadarFrame = withContext(Dispatchers.IO) { radarLock.withLock { frame() } }
 
+    private var radarSet: Pair<Long, RadarSet>? = null
+
+    /** All radar pictures on offer, for the animated map layer. Kept for five minutes. */
+    suspend fun radarImages(): RadarSet = withContext(Dispatchers.IO) { radarLock.withLock { images() } }
+
+    private fun images(): RadarSet {
+        radarSet?.let { if (now() - it.first < 5 * 60) return it.second }
+        val set = RadarSet.parse(Net.text("https://api.rainviewer.com/public/weather-maps.json")) ?: throw java.io.IOException("No radar pictures")
+        val newest = set.images[set.latest].path
+        if (radarSet?.second?.let { it.images[it.latest].path } != newest) tiles.clear()
+        radarSet = now() to set
+        return set
+    }
+
     private fun frame(): RadarFrame {
-        radar?.let { if (now() - it.first < 5 * 60) return it.second }
-        val root = JSONObject(Net.text("https://api.rainviewer.com/public/weather-maps.json"))
-        val past = root.getJSONObject("radar").getJSONArray("past")
-        val last = past.getJSONObject(past.length() - 1)
-        val result = RadarFrame(root.getString("host"), last.getString("path"), last.getLong("time"))
-        if (radar?.second?.path != result.path) tiles.clear()
-        radar = now() to result
-        return result
+        val set = images()
+        val last = set.images[set.latest]
+        return RadarFrame(set.host, last.path, last.time)
     }
 
     private fun radarAt(frame: RadarFrame, p: LatLon): RainLevel {
@@ -184,6 +204,22 @@ class WeatherRepository(context: Context) {
             worst = maxOf(worst, Rain.radarLevel(bitmap.getPixel(x, y)))
         }
         return worst
+    }
+
+    /** The hourly forecast at points along the rest of the route, for planning a later departure. Needs no radar. */
+    suspend fun routeForecast(route: Route, fromMeters: Double): RouteForecast = withContext(Dispatchers.IO) {
+        val points = Rain.sample(route, fromMeters, now())
+        RouteForecast(points, Rain.parseForecast(Net.text(Rain.forecastUrl(points.map { it.point }))), now())
+    }
+
+    /** Heights for [points] (up to 100 per request), in the same order. */
+    suspend fun elevations(points: List<LatLon>): List<Double> = withContext(Dispatchers.IO) {
+        points.chunked(Elevation.MAX_POINTS).flatMap { Elevation.parse(Net.text(Elevation.url(it))) }
+    }
+
+    /** Roads with a posted limit near [points], for the stretch of route ahead. */
+    suspend fun speedLimits(points: List<LatLon>): List<LimitWay> = withContext(Dispatchers.IO) {
+        SpeedLimit.parse(Net.text(SpeedLimit.url(points)))
     }
 
     /** Combines the latest radar picture with the hourly forecast at each arrival time. */

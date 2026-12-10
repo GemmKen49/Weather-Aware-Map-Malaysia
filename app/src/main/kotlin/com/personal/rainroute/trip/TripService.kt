@@ -19,6 +19,9 @@ import androidx.core.content.ContextCompat
 import com.personal.rainroute.App
 import com.personal.rainroute.R
 import com.personal.rainroute.core.Geo
+import com.personal.rainroute.core.LimitWay
+import com.personal.rainroute.core.Route
+import com.personal.rainroute.core.SpeedLimit
 import com.personal.rainroute.core.LatLon
 import com.personal.rainroute.core.MetMalaysia
 import com.personal.rainroute.core.NavTracker
@@ -53,6 +56,12 @@ class TripService : Service() {
     private var alertedLevel = RainLevel.DRY
     private var alertedAt = 0L
     private val alertedWarnings = HashSet<String>()
+
+    // Posted speed limits on the road ahead, fetched in stretches of about 4 km.
+    private var limitWays: List<LimitWay> = emptyList()
+    private var limitsUntil = -1.0
+    private var limitsRetryAt = 0L
+    private var limitJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -100,7 +109,9 @@ class TripService : Service() {
         val progress = NavTracker.progress(route, position, if (location.hasAccuracy()) location.accuracy else 0f)
         // A stop counts as reached once you are within 60 m of it.
         val stopsLeft = state.stops.filter { Geo.distance(position, it) > 60 }
-        Trip.state.update { it.copy(position = position, progress = progress, stops = stopsLeft) }
+        val speed = if (location.hasSpeed()) location.speed * 3.6 else null
+        val limit = if (route.mode == TravelMode.CAR || route.mode == TravelMode.MOTORCYCLE) limitAt(route, position, progress.alongMeters) else null
+        Trip.state.update { it.copy(position = position, progress = progress, stops = stopsLeft, speedKmh = speed, speedLimit = limit) }
         if (stopsLeft.size < state.stops.size) say("Stop reached")
 
         if (progress.arrived) {
@@ -126,6 +137,34 @@ class TripService : Service() {
         }
     }
 
+    private fun limitAt(route: Route, position: LatLon, along: Double): Int? {
+        if (route.rail || !app.settings.load().speedLimits) return null
+        fetchLimits(route, along)
+        return SpeedLimit.at(limitWays, position)
+    }
+
+    /** Fetches the limits for the next few km when the ones already known are about to run out. */
+    private fun fetchLimits(route: Route, along: Double) {
+        val nowMs = System.currentTimeMillis()
+        if (limitJob?.isActive == true || along < limitsUntil - 1000 || nowMs < limitsRetryAt) return
+        val from = along.coerceAtLeast(0.0)
+        val to = minOf(route.cumulative.last(), from + 4000.0)
+        if (to - from < 50) return
+        val n = Math.ceil((to - from) / 250.0).toInt().coerceAtLeast(1)
+        val points = (0..n).map { Geo.pointAt(route.shape, route.cumulative, from + (to - from) * it / n) }
+        limitJob = scope.launch {
+            try {
+                val found = app.weather.speedLimits(points)
+                limitWays = (limitWays + found).distinctBy { it.shape.first() to it.kmh }.takeLast(400)
+                limitsUntil = to
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                limitsRetryAt = System.currentTimeMillis() + 60_000 // offline or busy: try again in a minute
+            }
+        }
+    }
+
     private fun reroute(from: LatLon) {
         val state = Trip.state.value
         val destination = state.destination ?: return
@@ -133,6 +172,7 @@ class TripService : Service() {
         rerouteJob = scope.launch {
             try {
                 val route = app.settings.load().let { app.planner.plan(from, destination, mode, it.avoidTolls, state.stops, preferMainRoads = it.preferMainRoads) }
+                limitsUntil = -1.0
                 Trip.state.update { it.copy(route = route, rain = null, message = "Rerouted") }
                 say("Route updated")
             } catch (e: CancellationException) {

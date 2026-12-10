@@ -65,6 +65,15 @@ class MainActivity : ComponentActivity() {
             vm.tab = Tab.WEATHER
             return
         }
+        // A GPX file opened from a file manager or shared from another app.
+        val shared = if (intent?.action == Intent.ACTION_SEND) intent.getParcelableExtra(Intent.EXTRA_STREAM) as? android.net.Uri else intent?.data
+        val type = intent?.type.orEmpty()
+        if (shared != null && (type.contains("gpx") || shared.lastPathSegment.orEmpty().endsWith(".gpx", ignoreCase = true))) {
+            vm.tab = Tab.PLACES
+            vm.expanded["places:tracks"] = true
+            vm.importGpx(shared)
+            return
+        }
         val text = when (intent?.action) {
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
             Intent.ACTION_VIEW -> intent.dataString
@@ -109,6 +118,7 @@ private fun Root(vm: AppViewModel) {
     if (vm.panel) RoutePanel(vm)
     vm.quick?.let { QuickPickDialog(vm, it) }
     vm.shareFor?.let { ShareDialog(vm, it) }
+    ElevationDialog(vm)
 
     Scaffold(
         bottomBar = {

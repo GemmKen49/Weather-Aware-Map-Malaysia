@@ -27,6 +27,8 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
 
 /** The tappable pin whose screen position is closest to a tap, within [limitPx]. */
@@ -52,7 +54,10 @@ private fun saveView(vm: AppViewModel, map: MapLibreMap) {
 }
 
 @Composable
-fun OfflineMap(vm: AppViewModel, route: Route?, rain: RouteRain?, me: LatLon?, follow: Boolean, modifier: Modifier = Modifier) {
+fun OfflineMap(
+    vm: AppViewModel, route: Route?, rain: RouteRain?, me: LatLon?, follow: Boolean,
+    recording: List<LatLon>, modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val mapView = remember {
         MapLibre.getInstance(context)
@@ -117,7 +122,7 @@ fun OfflineMap(vm: AppViewModel, route: Route?, rain: RouteRain?, me: LatLon?, f
         }
     }
 
-    val styleJson = remember(vm.offlineVersion, vm.radarTemplate) { MapStyle.build(vm.mapPath(), vm.radarTemplate) }
+    val styleJson = remember(vm.offlineVersion, vm.radarSet) { MapStyle.build(vm.mapPath(), vm.radarSet) }
     LaunchedEffect(map, styleJson) {
         val m = map ?: return@LaunchedEffect
         style = null
@@ -137,6 +142,23 @@ fun OfflineMap(vm: AppViewModel, route: Route?, rain: RouteRain?, me: LatLon?, f
     LaunchedEffect(style, vm.alternatives, vm.altIndex, route) {
         val others = if (route == null) emptyList() else vm.alternatives.filterIndexed { i, _ -> i != vm.altIndex }.map { it.shape }
         set("alts", MapStyle.lines(others))
+    }
+    LaunchedEffect(style, vm.radarSet, vm.radarIndex) {
+        val set = vm.radarSet ?: return@LaunchedEffect
+        val st = style ?: return@LaunchedEffect
+        set.images.indices.forEach { i ->
+            st.getLayer(MapStyle.radarLayer(i))?.setProperties(PropertyFactory.visibility(if (i == vm.radarIndex) Property.VISIBLE else Property.NONE))
+        }
+    }
+    LaunchedEffect(style, recording.size) { set("rec", MapStyle.line(recording.takeIf { it.size >= 2 })) }
+    LaunchedEffect(style, vm.shownShape) { set("shown", MapStyle.line(vm.shownShape.takeIf { it.size >= 2 })) }
+    LaunchedEffect(map, vm.trackBounds) {
+        val m = map ?: return@LaunchedEffect
+        val shape = vm.trackBounds ?: return@LaunchedEffect
+        vm.trackBounds = null
+        if (shape.distinct().size < 2) return@LaunchedEffect
+        val bounds = LatLngBounds.Builder().apply { shape.forEach { include(LatLng(it.lat, it.lon)) } }.build()
+        m.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, 120))
     }
     LaunchedEffect(style, vm.places, vm.weatherSpot) { set("places", MapStyle.points(vm.visiblePlaces().map { it.point to it.name })) }
     LaunchedEffect(style, vm.weatherSpot) {

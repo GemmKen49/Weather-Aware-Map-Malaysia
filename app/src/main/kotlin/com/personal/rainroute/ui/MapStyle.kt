@@ -34,10 +34,14 @@ object MapStyle {
             minZoom = minZoom,
         )
 
-    fun build(mapPath: String?, radarTemplate: String?): String {
+    /** Layer id of radar picture [i]. Only the picture being looked at is made visible. */
+    fun radarLayer(i: Int) = "radar-$i"
+
+    fun build(mapPath: String?, radar: com.personal.rainroute.core.RadarSet?): String {
         val sources = obj(
             "route" to emptyGeoJson(), "alts" to emptyGeoJson(), "places" to emptyGeoJson(), "plan" to emptyGeoJson(),
             "weather" to emptyGeoJson(), "target" to emptyGeoJson(), "me" to emptyGeoJson(),
+            "rec" to emptyGeoJson(), "shown" to emptyGeoJson(),
         )
         val layers = arr(obj("id" to "background", "type" to "background", "paint" to obj("background-color" to "#aad3df")))
         if (mapPath == null) {
@@ -65,10 +69,23 @@ object MapStyle {
             layers.put(label("poi-names", "base", "pois", null, 11, 15))
             layers.put(label("place-names", "base", "places", kinds("locality", "neighbourhood", "region"), 13, 5))
         }
-        if (radarTemplate != null) {
-            sources.put("radar", obj("type" to "raster", "tiles" to arr(radarTemplate), "tileSize" to 256, "maxzoom" to 7, "attribution" to "RainViewer"))
-            layers.put(layer("radar", "raster", "radar", paint = obj("raster-opacity" to 0.6)))
+        if (radar != null) {
+            // One layer per picture, all hidden: the map shows one at a time so the radar can be scrubbed or played.
+            radar.images.indices.forEach { i ->
+                sources.put("radar-$i", obj("type" to "raster", "tiles" to arr(radar.template(i)), "tileSize" to 256, "maxzoom" to 7, "attribution" to "RainViewer"))
+                layers.put(
+                    layer(
+                        radarLayer(i), "raster", "radar-$i",
+                        paint = obj("raster-opacity" to 0.6, "raster-fade-duration" to 0),
+                        layout = obj("visibility" to "none"),
+                    ),
+                )
+            }
         }
+        // Recorded and opened tracks sit under the route.
+        val round = obj("line-cap" to "round", "line-join" to "round")
+        layers.put(layer("shown-track", "line", "shown", paint = obj("line-color" to "#6a1b9a", "line-width" to 5, "line-opacity" to 0.85), layout = round))
+        layers.put(layer("rec-track", "line", "rec", paint = obj("line-color" to "#d81b60", "line-width" to 5), layout = round))
         // Pieces of the route carry a rain level: 0 dry, 1 light, 2 moderate, 3 heavy.
         val rainColour = arr("match", arr("get", "level"), 1, "#fdd835", 2, "#fb8c00", 3, "#d32f2f", "#1565c0")
         layers.put(layer("alts", "line", "alts", paint = obj("line-color" to "#78909c", "line-width" to 5, "line-opacity" to 0.85), layout = obj("line-cap" to "round", "line-join" to "round")))

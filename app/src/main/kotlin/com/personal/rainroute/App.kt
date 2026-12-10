@@ -6,6 +6,7 @@ import com.personal.rainroute.data.OfflineFiles
 import com.personal.rainroute.data.PlacesStore
 import com.personal.rainroute.data.RoutePlanner
 import com.personal.rainroute.data.SettingsStore
+import com.personal.rainroute.data.TrackStore
 import com.personal.rainroute.data.WeatherRepository
 import com.personal.rainroute.data.WidgetStyleStore
 
@@ -17,6 +18,7 @@ class App : Application() {
     val places by lazy { PlacesStore(this) }
     val offline by lazy { OfflineFiles(this) }
     val weather by lazy { WeatherRepository(this) }
+    val tracks by lazy { TrackStore(this) }
     val planner by lazy { RoutePlanner(this, offline) }
 
     override fun onCreate() {

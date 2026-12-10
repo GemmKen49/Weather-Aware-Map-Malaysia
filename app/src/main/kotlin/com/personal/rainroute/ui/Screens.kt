@@ -112,7 +112,18 @@ fun PlacesScreen(vm: AppViewModel) {
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let(vm::exportPlaces) }
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::importPlaces) }
 
+    val tracksMode = vm.expanded["places:tracks"] == true
     Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (tracksMode) OutlinedButton(onClick = { vm.expanded["places:tracks"] = false }) { Text("Places") }
+            else Button(onClick = {}) { Text("Places") }
+            if (tracksMode) Button(onClick = {}) { Text("Tracks (${vm.tracks.size})") }
+            else OutlinedButton(onClick = { vm.expanded["places:tracks"] = true; vm.refreshTracks() }) { Text("Tracks (${vm.tracks.size})") }
+        }
+        if (tracksMode) {
+            TracksList(vm)
+            return@Column
+        }
         OutlinedTextField(vm.placesQuery, { vm.placesQuery = it }, label = { Text("Search my places") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { adding = true }) { Text("Add") }
@@ -243,6 +254,7 @@ fun SettingsScreen(vm: AppViewModel) {
             Toggle("Prefer main roads, avoid narrow streets (car and motorcycle)", s.preferMainRoads) { vm.update(s.copy(preferMainRoads = it)) }
             Toggle("Voice guidance", s.voice) { vm.update(s.copy(voice = it)) }
             Toggle("Radar layer on map (uses data)", s.radarOverlay) { vm.update(s.copy(radarOverlay = it)) }
+            Toggle("Show speed limits on trips (online, a few KB)", s.speedLimits) { vm.update(s.copy(speedLimits = it)) }
             Text("Map colours: orange roads are expressways, yellow main roads, white local streets.", style = MaterialTheme.typography.bodySmall)
         }
 

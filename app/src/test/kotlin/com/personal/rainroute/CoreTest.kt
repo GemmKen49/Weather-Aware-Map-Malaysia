@@ -567,4 +567,114 @@ class CoreTest {
         assertEquals(7_200_000L, HourSchedule.nextHour(3_600_000L)) // exactly on the hour: wait for the next one
         assertEquals(1_000L + 180_000L, HourSchedule.afterBoot(1_000L))
     }
+
+    @Test fun gpxRoundTripAndForeignFiles() {
+        val pts = listOf(
+            TrackPoint(3.1, 101.6, 30.5, 1_700_000_000_000L),
+            TrackPoint(3.101, 101.601, 32.0, 1_700_000_010_000L),
+            TrackPoint(3.102, 101.602),
+        )
+        val back = Gpx.parse(Gpx.write("Ride & <fun>", pts)).tracks.single()
+        assertEquals("Ride & <fun>", back.name)
+        assertEquals(3, back.points.size)
+        assertEquals(30.5, back.points[0].ele!!, 0.01)
+        assertEquals(1_700_000_010_000L, back.points[1].timeMs)
+        assertNull(back.points[2].ele)
+        // A route comes back as a track, and waypoints stay separate.
+        val foreign = """<?xml version="1.0"?><gpx><!-- <trkpt lat="1" lon="1"/> -->
+            <wpt lat="3.5" lon="101.5"><name>Cafe</name><desc>Good tea</desc></wpt>
+            <rte><name>Plan</name><rtept lat='3.1' lon='101.6'/><rtept lon='101.7' lat='3.2'/></rte>
+            <trk><trkseg><trkpt lat="3.1" lon="101.6"/><trkpt lat="999" lon="1"/><trkpt lat="3.2" lon="101.7"/></trkseg></trk></gpx>"""
+        val file = Gpx.parse(foreign)
+        assertEquals(2, file.tracks.size)
+        assertEquals("Plan", file.tracks[1].name)
+        assertEquals(2, file.tracks[0].points.size) // the invalid point is dropped
+        assertEquals("Cafe", file.waypoints.single().name)
+        assertEquals("Good tea", file.waypoints.single().note)
+        assertEquals(0, Gpx.parse("not xml at all").tracks.size)
+    }
+
+    @Test fun trackStatsAndClimb() {
+        // 10 fixes, 10 s apart, moving east at about 36 km/h, then a long stop.
+        val moving = (0..9).map { TrackPoint(3.0, 101.0 + it * 0.0009, 10.0 + it, 1_000_000L + it * 10_000L) }
+        val stopped = TrackPoint(3.0, 101.0 + 9 * 0.0009, 19.0, 1_000_000L + 9 * 10_000L + 600_000L)
+        val st = TrackMath.stats(moving + stopped)
+        assertEquals(690L, st.elapsedSeconds)
+        assertEquals(90L, st.movingSeconds)
+        assertTrue(st.averageKmh!! in 30.0..40.0)
+        // Noise under the threshold is not climbing; a real hill is.
+        assertEquals(0.0, TrackMath.climb(listOf(10.0, 11.0, 10.0, 11.5, 10.0)).first, 0.01)
+        val hill = TrackMath.climb(listOf(0.0, 5.0, 10.0, 6.0, 2.0))
+        assertEquals(10.0, hill.first, 0.01)
+        assertEquals(8.0, hill.second, 0.01)
+    }
+
+    @Test fun elevationPlumbing() {
+        val shape = listOf(LatLon(3.0, 101.0), LatLon(3.0, 101.4)) // about 45 km
+        val sampled = Elevation.sample(shape)
+        assertEquals(Elevation.MAX_POINTS, sampled.size)
+        assertEquals(0.0, sampled.first().second, 0.01)
+        assertEquals(Geo.cumulative(shape).last(), sampled.last().second, 1.0)
+        assertEquals(listOf(12.0, 15.5, 0.0), Elevation.parse("""{"elevation":[12,15.5,0]}"""))
+        assertTrue(Elevation.url(listOf(LatLon(3.1, 101.6), LatLon(3.2, 101.7))).endsWith("latitude=3.10000,3.20000&longitude=101.60000,101.70000"))
+        val flat = (0..9).map { TrackPoint(3.0, 101.0 + it * 0.001, null, null) }
+        assertNull(Elevation.fromTrack(flat))
+        val hilly = (0..9).map { TrackPoint(3.0, 101.0 + it * 0.001, it * 5.0, null) }
+        assertTrue(Elevation.fromTrack(hilly)!!.ascent > 25.0)
+    }
+
+    @Test fun leaveLaterPicksTheDrierHour() {
+        val base = 1_700_000_000L
+        val route = Route(
+            TravelMode.CAR, listOf(LatLon(3.0, 101.0), LatLon(3.0, 101.3)), emptyList(), 33_000.0, 2400.0,
+        )
+        val points = Rain.sample(route, 0.0, base)
+        // It rains in the first hour only: leaving an hour later misses it.
+        fun hours(pointIndex: Int) = (0..6).map { h ->
+            HourForecast(base + (h + 1) * 3600L, if (h == 0) 5.0 else 0.0, if (h == 0) 90 else 0, if (h == 0) 63 else 0)
+        }
+        val forecasts = points.indices.map(::hours)
+        val options = Departure.options(points, forecasts)
+        assertEquals(RainLevel.HEAVY.coerceAtMost(options[0].worst), options[0].worst)
+        assertTrue(options[0].wetKm > 0)
+        val best = Departure.best(options)!!
+        assertTrue(best.offsetMinutes >= 30)
+        assertEquals(0.0, best.score, 0.001)
+        assertEquals("+1 h 30 min", DepartureOption(90, RainLevel.DRY, 0.0, 0.0).label)
+        assertEquals(0, Departure.best(listOf(DepartureOption(0, RainLevel.DRY, 0.0, 0.0), DepartureOption(30, RainLevel.DRY, 0.0, 0.0)))!!.offsetMinutes)
+    }
+
+    @Test fun radarSetParsing() {
+        val json = """{"host":"https://tilecache.rainviewer.com","radar":{
+            "past":[{"time":1000,"path":"/v2/radar/a"},{"time":1600,"path":"/v2/radar/b"}],
+            "nowcast":[{"time":2200,"path":"/v2/radar/c"}]}}"""
+        val set = RadarSet.parse(json)!!
+        assertEquals(3, set.images.size)
+        assertEquals(1, set.latest)
+        assertEquals("https://tilecache.rainviewer.com/v2/radar/b/256/{z}/{x}/{y}/2/1_0.png", set.template(1))
+        assertEquals("Now", set.label(1, 1650))
+        assertEquals("10 min ago", set.label(0, 1600))
+        assertEquals("in 10 min (forecast)", set.label(2, 1600))
+        assertNull(RadarSet.parse("""{"host":"x","radar":{"past":[]}}"""))
+        // No nowcast is fine.
+        assertEquals(1, RadarSet.parse("""{"host":"h","radar":{"past":[{"time":5,"path":"/p"}]}}""")!!.images.size)
+    }
+
+    @Test fun speedLimitsFromOverpass() {
+        assertEquals(60, SpeedLimit.parseMaxspeed("60"))
+        assertEquals(50, SpeedLimit.parseMaxspeed(" 50 km/h"))
+        assertEquals(64, SpeedLimit.parseMaxspeed("40 mph"))
+        assertNull(SpeedLimit.parseMaxspeed("MY:urban"))
+        assertNull(SpeedLimit.parseMaxspeed("none"))
+        val json = """{"elements":[
+          {"type":"way","tags":{"highway":"primary","maxspeed":"90"},"geometry":[{"lat":3.0,"lon":101.0},{"lat":3.0,"lon":101.01}]},
+          {"type":"way","tags":{"highway":"residential","maxspeed":"30"},"geometry":[{"lat":3.0003,"lon":101.0},{"lat":3.0003,"lon":101.01}]},
+          {"type":"way","tags":{"highway":"service","maxspeed":"signals"},"geometry":[{"lat":3.0,"lon":101.0},{"lat":3.0,"lon":101.01}]}]}"""
+        val ways = SpeedLimit.parse(json)
+        assertEquals(2, ways.size)
+        assertEquals(90, SpeedLimit.at(ways, LatLon(3.00005, 101.005)))
+        assertEquals(30, SpeedLimit.at(ways, LatLon(3.00028, 101.005)))
+        assertNull(SpeedLimit.at(ways, LatLon(3.01, 101.005)))
+        assertTrue(SpeedLimit.url(listOf(LatLon(3.0, 101.0))).startsWith("https://overpass-api.de/api/interpreter?data="))
+    }
 }
