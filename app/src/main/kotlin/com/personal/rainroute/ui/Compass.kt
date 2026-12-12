@@ -25,6 +25,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -163,21 +164,41 @@ private fun DrawScope.drawDial(
     )
 }
 
-/** Map overlay. Only the top half shows, the rest sinks into the bottom bar. Tapping turns the map north-up. */
+/**
+ * Map overlay, also the "me" button. Only the top half of the dial shows, the rest sinks into the bottom bar.
+ * It turns north-up first; tapped again it centres on you and turns the map the way you face. The little arrow
+ * is lit while the map is following you.
+ */
 @Composable
-fun MiniCompass(mapBearing: Double, onClick: () -> Unit) {
+fun MiniCompass(mapBearing: Double, following: Boolean, hasPosition: Boolean, onClick: () -> Unit) {
     val measurer = rememberTextMeasurer()
     Box(Modifier.width(104.dp).height(52.dp).clickable(onClick = onClick)) {
         Canvas(Modifier.fillMaxSize().clipToBounds()) {
             drawDial(Offset(size.width / 2, size.height), size.width / 2, (-mapBearing).toFloat(), measurer, false, null)
+            val c = Offset(size.width / 2, size.height - 17.dp.toPx())
+            val r = 9.dp.toPx()
+            drawCircle(Color(0xCC0E161A), r + 3.dp.toPx(), c)
+            val colour = if (following) Color(0xFF42A5F5) else if (hasPosition) Color.White else Color(0xFF78909C)
+            val arrow = Path().apply {
+                moveTo(c.x, c.y - r)
+                lineTo(c.x + r * 0.75f, c.y + r * 0.8f)
+                lineTo(c.x, c.y + r * 0.3f)
+                lineTo(c.x - r * 0.75f, c.y + r * 0.8f)
+                close()
+            }
+            drawPath(arrow, colour)
         }
     }
 }
 
-private data class Heading(val magnetic: Double?, val accuracy: Int)
+internal data class Heading(val magnetic: Double?, val accuracy: Int)
 
+/**
+ * The phone's compass heading (magnetic north). With [uprightAware], a phone held upright, as in a mount, reports
+ * where its back faces instead of where its top points. Read the state inside effects to avoid recomposing.
+ */
 @Composable
-private fun rememberHeading(): Pair<Boolean, Heading> {
+internal fun rememberHeading(uprightAware: Boolean = false): Pair<Boolean, State<Heading>> {
     val context = LocalContext.current
     val view = LocalView.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -186,7 +207,8 @@ private fun rememberHeading(): Pair<Boolean, Heading> {
     val accelerometer = remember { manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) }
     val magnetometer = remember { manager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD) }
     val available = magnetometer != null && (rotation != null || accelerometer != null)
-    var heading by remember { mutableStateOf(Heading(null, SensorManager.SENSOR_STATUS_ACCURACY_HIGH)) }
+    val headingState = remember { mutableStateOf(Heading(null, SensorManager.SENSOR_STATUS_ACCURACY_HIGH)) }
+    var heading by headingState
 
     DisposableEffect(lifecycle) {
         val listener = object : SensorEventListener {
@@ -208,7 +230,8 @@ private fun rememberHeading(): Pair<Boolean, Heading> {
                         if (!fromRawSensors()) return
                     }
                 }
-                val (x, y) = when (view.display?.rotation) {
+                val upright = uprightAware && view.display?.rotation == Surface.ROTATION_0 && kotlin.math.abs(matrix[8]) < 0.7f
+                val (x, y) = if (upright) SensorManager.AXIS_X to SensorManager.AXIS_Z else when (view.display?.rotation) {
                     Surface.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_X
                     Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Y
                     Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Y to SensorManager.AXIS_X
@@ -243,12 +266,13 @@ private fun rememberHeading(): Pair<Boolean, Heading> {
             manager.unregisterListener(listener)
         }
     }
-    return available to heading
+    return available to headingState
 }
 
 @Composable
 fun CompassScreen(vm: AppViewModel) {
-    val (available, reading) = rememberHeading()
+    val (available, readingState) = rememberHeading()
+    val reading = readingState.value
     val measurer = rememberTextMeasurer()
     var toDestination by remember { mutableStateOf(false) }
     val here = vm.position

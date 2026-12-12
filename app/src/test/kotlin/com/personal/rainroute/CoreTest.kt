@@ -677,4 +677,44 @@ class CoreTest {
         assertNull(SpeedLimit.at(ways, LatLon(3.01, 101.005)))
         assertTrue(SpeedLimit.url(listOf(LatLon(3.0, 101.0))).startsWith("https://overpass-api.de/api/interpreter?data="))
     }
+
+    @Test fun turnKinds() {
+        assertNull(Turns.classify(10.0))
+        assertNull(Turns.classify(-20.0))
+        assertEquals(TurnKind.SLIGHT_RIGHT, Turns.classify(35.0))
+        assertEquals(TurnKind.LEFT, Turns.classify(-90.0))
+        assertEquals(TurnKind.SHARP_RIGHT, Turns.classify(140.0))
+        assertEquals(TurnKind.U_TURN_LEFT, Turns.classify(-175.0))
+        assertEquals("turn-slight_left", TurnKind.SLIGHT_LEFT.icon)
+    }
+
+    @Test fun turnsFromRouteGeometry() {
+        // North for about 200 m, then east for about 200 m: a right turn at index 2.
+        val shape = listOf(LatLon(3.000, 101.0), LatLon(3.001, 101.0), LatLon(3.002, 101.0), LatLon(3.002, 101.001), LatLon(3.002, 101.002))
+        val route = Route(
+            TravelMode.CAR, shape,
+            listOf(Maneuver("Drive north.", 0), Maneuver("Turn right onto Jalan A.", 2), Maneuver("You have arrived at your destination.", 4)),
+            400.0, 60.0,
+        )
+        val turns = Turns.of(route)
+        assertEquals(1, turns.size)
+        assertEquals(TurnKind.RIGHT, turns[0].kind)
+        assertEquals(0.0, turns[0].incomingBearing, 1.0)
+        assertEquals(route.cumulative[2], turns[0].atMeters, 0.001)
+    }
+
+    @Test fun offRouteTurnsBackBeforeRerouting() {
+        val m = OffRouteMonitor(confirmFixes = 2, turnBackMs = 15_000, extraAwayMeters = 100.0)
+        assertEquals(OffRouteAction.NONE, m.update(false, 5.0, 0))
+        assertEquals(OffRouteAction.NONE, m.update(true, 70.0, 1_000)) // one blip is not enough
+        assertEquals(OffRouteAction.TURN_BACK, m.update(true, 80.0, 3_000))
+        assertEquals(OffRouteAction.NONE, m.update(true, 120.0, 6_000)) // still inside the grace
+        assertEquals(OffRouteAction.REROUTE, m.update(true, 190.0, 9_000)) // clearly heading away
+        // Coming back clears everything.
+        assertEquals(OffRouteAction.NONE, m.update(false, 10.0, 10_000))
+        assertEquals(OffRouteAction.NONE, m.update(true, 70.0, 11_000))
+        assertEquals(OffRouteAction.TURN_BACK, m.update(true, 75.0, 12_000))
+        // Waiting too long reroutes even without getting further away.
+        assertEquals(OffRouteAction.REROUTE, m.update(true, 75.0, 27_500))
+    }
 }

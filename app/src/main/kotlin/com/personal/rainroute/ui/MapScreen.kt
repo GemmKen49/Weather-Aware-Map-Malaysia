@@ -339,6 +339,19 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
             TrackService.start(context)
         }
     }
+    /** First tap turns the map north-up. The next one centres on me and turns the map the way I face. */
+    fun compassTap() {
+        val northUp = kotlin.math.abs((((vm.mapBearing + 180) % 360) + 360) % 360 - 180) < 1.0
+        when {
+            trip.active && vm.camMode == CamMode.FREE -> vm.camMode = CamMode.HEADING
+            vm.camMode == CamMode.HEADING || !northUp -> {
+                vm.camMode = CamMode.FREE
+                vm.resetNorth = true
+            }
+            vm.position == null -> vm.message = "Waiting for GPS"
+            else -> vm.camMode = CamMode.HEADING
+        }
+    }
     var saving by remember { mutableStateOf<Target?>(null) }
     val slot = vm.picking
     val routing = trip.active || vm.route != null
@@ -352,6 +365,7 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
             me = if (trip.active) trip.position ?: vm.position else vm.position,
             follow = trip.active,
             recording = rec.shape,
+            alongMeters = if (trip.active) trip.progress?.alongMeters else null,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -517,13 +531,11 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
                 if (!routing && slot == null) {
                     Column(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilledTonalButton(onClick = { toggleRecording() }) { Text(if (rec.active) "Stop rec" else "● Record") }
-                        Button(
-                            onClick = { vm.position?.let { vm.focus = it } },
-                            enabled = vm.position != null,
-                        ) { IconLabel(Glyph.LOCATE, "Me") }
                     }
                 }
-                Box(Modifier.align(Alignment.BottomCenter)) { MiniCompass(vm.mapBearing) { vm.resetNorth = true } }
+                Box(Modifier.align(Alignment.BottomCenter)) {
+                    MiniCompass(vm.mapBearing, vm.camMode == CamMode.HEADING, vm.position != null) { compassTap() }
+                }
                 if (slot == null) {
                     Box(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp)) { ScaleBar(vm.mapZoom, vm.mapLat) }
                 }

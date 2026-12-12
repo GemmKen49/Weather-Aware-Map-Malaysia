@@ -55,7 +55,10 @@ For later updates, upload a new `RainRoute.zip`. **The repository becomes an exa
 - Tabs, left to right: Compass, Places, Map, Weather, Settings.
 - Search is a button at the top left of the map; tap it to expand and **Minimize** to tuck it away. The scale bar sits on the panel at the bottom right, beside the compass.
 - While a route or trip is active the map shows only the route panel, the compass and the bottom bar. **Hide** shrinks the panel to one line and **Clear** (or **Stop trip**) sits beside it.
-- The compass on the map (bottom centre) sits on top of the panel and turns the map north-up when tapped. The Compass tab can point at north or at your selected destination.
+- The compass on the map (bottom centre) is also the "me" button. The first tap turns the map north-up; the next tap centres on you and turns the map the way you face (its little arrow lights up while following). Dragging, pinching or rotating the map stops the following, and a tap resumes it. The Compass tab can point at north or at your selected destination.
+- "Me" on the map is an arrow turned the way the vehicle or phone faces: the GPS course while moving, the phone's compass when standing still (it copes with a phone held upright in a mount).
+- During a trip the map follows you head-up and tilted. The part of the route already driven turns grey, and turn arrows sit on the road ahead from zoom 13.
+- Leaving the route first asks you to turn back (voice and banner). If you carry on away from it for about 15 seconds, or 100 m further, a new route is planned from where you are. Rail trips are never rerouted.
 - Paste coordinates, plus codes or Google Maps links in the search box, or share them to RainRoute from WhatsApp or Maps. Short links (`maps.app.goo.gl`) need internet once.
 - **Prefer main roads** (Settings, or in the route panel; car and motorcycle, on by default) penalises service roads and extra turns so the route stays on bigger roads. For plain two-point road trips the router also returns up to 3 alternative routes: pick one in the route panel (the others show as grey lines on the map). Starting a trip follows the chosen route.
 - Check rain before leaving, or Start trip for voice guidance and rain alerts with the screen off.

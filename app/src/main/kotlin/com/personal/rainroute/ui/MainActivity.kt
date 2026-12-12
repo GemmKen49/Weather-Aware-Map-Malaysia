@@ -87,7 +87,12 @@ class MainActivity : ComponentActivity() {
 private fun Root(vm: AppViewModel) {
     val context = LocalContext.current
     var permissionRound by remember { mutableStateOf(0) }
-    val feed = remember { LocationFeed(context.applicationContext) { vm.position = LatLon(it.latitude, it.longitude) } }
+    val feed = remember { LocationFeed(context.applicationContext) {
+            vm.position = LatLon(it.latitude, it.longitude)
+            // The GPS course is only trustworthy while moving; standing still it jumps around.
+            vm.course = if (it.hasBearing() && it.hasSpeed() && it.speed > 1.5f) it.bearing.toDouble() else null
+            vm.courseAt = System.currentTimeMillis()
+        } }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissionRound++ }
     val wanted = remember {
         buildList {

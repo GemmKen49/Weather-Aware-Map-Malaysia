@@ -41,6 +41,7 @@ object MapStyle {
         val sources = obj(
             "route" to emptyGeoJson(), "alts" to emptyGeoJson(), "places" to emptyGeoJson(), "plan" to emptyGeoJson(),
             "weather" to emptyGeoJson(), "target" to emptyGeoJson(), "me" to emptyGeoJson(),
+            "passed" to emptyGeoJson(), "turns" to emptyGeoJson(),
             "rec" to emptyGeoJson(), "shown" to emptyGeoJson(),
         )
         val layers = arr(obj("id" to "background", "type" to "background", "paint" to obj("background-color" to "#aad3df")))
@@ -90,6 +91,18 @@ object MapStyle {
         val rainColour = arr("match", arr("get", "level"), 1, "#fdd835", 2, "#fb8c00", 3, "#d32f2f", "#1565c0")
         layers.put(layer("alts", "line", "alts", paint = obj("line-color" to "#78909c", "line-width" to 5, "line-opacity" to 0.85), layout = obj("line-cap" to "round", "line-join" to "round")))
         layers.put(layer("route", "line", "route", paint = obj("line-color" to rainColour, "line-width" to 6), layout = obj("line-cap" to "round", "line-join" to "round")))
+        // The part of the route already driven turns grey, and turn arrows sit on the part still ahead.
+        layers.put(layer("passed", "line", "passed", paint = obj("line-color" to "#9e9e9e", "line-width" to 6.5), layout = obj("line-cap" to "round", "line-join" to "round")))
+        layers.put(
+            layer(
+                "turns", "symbol", "turns",
+                layout = obj(
+                    "icon-image" to arr("get", "icon"), "icon-rotate" to arr("get", "rot"),
+                    "icon-rotation-alignment" to "map", "icon-pitch-alignment" to "map", "icon-allow-overlap" to false,
+                ),
+                minZoom = 13,
+            ),
+        )
         fun dot(id: String, color: String, radius: Int) = layers.put(
             layer(id, "circle", id, paint = obj("circle-color" to color, "circle-radius" to radius, "circle-stroke-color" to "#ffffff", "circle-stroke-width" to 2)),
         )
@@ -99,7 +112,17 @@ object MapStyle {
         layers.put(layer("weather-halo", "circle", "weather", paint = obj("circle-color" to "#6a1b9a", "circle-opacity" to 0.28, "circle-radius" to 18)))
         dot("weather", "#6a1b9a", 9)
         dot("target", "#c62828", 9)
-        dot("me", "#1e88e5", 8)
+        // "Me" is an arrow turned the way the phone or vehicle faces, or a dot while the direction is unknown.
+        layers.put(
+            layer(
+                "me", "symbol", "me",
+                layout = obj(
+                    "icon-image" to arr("get", "icon"), "icon-rotate" to arr("get", "rot"),
+                    "icon-rotation-alignment" to "map", "icon-pitch-alignment" to "map",
+                    "icon-allow-overlap" to true, "icon-ignore-placement" to true,
+                ),
+            ),
+        )
         layers.put(label("saved-names", "places", null, null, 12, 12))
         layers.put(label("plan-names", "plan", null, null, 11, 0))
         layers.put(label("weather-name", "weather", null, null, 12, 0))
@@ -122,6 +145,26 @@ object MapStyle {
         segments.map { seg ->
             feature("LineString", JSONArray().apply { seg.shape.forEach { put(arr(it.lon, it.lat)) } }, "", seg.level.ordinal)
         },
+    )
+
+    /** The turn arrows. Each icon is drawn as if arriving from the south, then rotated to the real direction. */
+    fun turns(turns: List<com.personal.rainroute.core.RouteTurn>) = collection(
+        turns.map {
+            feature("Point", arr(it.point.lon, it.point.lat)).apply {
+                getJSONObject("properties").put("icon", it.kind.icon).put("rot", it.incomingBearing)
+            }
+        },
+    )
+
+    /** "Me": an arrow facing [bearing], or a plain dot when it is null. */
+    fun me(position: com.personal.rainroute.core.LatLon?, bearing: Double?) = collection(
+        listOfNotNull(
+            position?.let {
+                feature("Point", arr(it.lon, it.lat)).apply {
+                    getJSONObject("properties").put("icon", if (bearing == null) MapIcons.ME_DOT else MapIcons.ME).put("rot", bearing ?: 0.0)
+                }
+            },
+        ),
     )
 
     fun lines(shapes: List<List<com.personal.rainroute.core.LatLon>>) = collection(

@@ -101,6 +101,8 @@ data class Progress(
     val remainingMeters: Double,
     val remainingSeconds: Double,
     val arrived: Boolean,
+    /** How far you are from the nearest point of the route. */
+    val awayMeters: Double = 0.0,
 )
 
 object NavTracker {
@@ -122,6 +124,7 @@ object NavTracker {
             remainingMeters = remaining,
             remainingSeconds = if (total > 0) route.durationSeconds * remaining / total else 0.0,
             arrived = remaining < ARRIVE_M && projection.offMeters < OFF_ROUTE_M,
+            awayMeters = projection.offMeters,
         )
     }
 }

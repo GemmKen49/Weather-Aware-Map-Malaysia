@@ -129,6 +129,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var mapBearing by mutableStateOf(camera?.bearing ?: 0.0)
     var resetNorth by mutableStateOf(false)
+    /** FREE leaves the camera alone. HEADING keeps it on "me", turned the way the phone or vehicle faces. */
+    var camMode by mutableStateOf(CamMode.FREE)
+    /** Direction of travel from the GPS (true north, degrees) while moving, and when it was measured. */
+    var course by mutableStateOf<Double?>(null)
+    var courseAt = 0L
     var local by mutableStateOf<Cached<LocalWeather>?>(null)
         private set
     var weatherError by mutableStateOf<String?>(null)
@@ -702,3 +707,5 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 }
+
+enum class CamMode { FREE, HEADING }

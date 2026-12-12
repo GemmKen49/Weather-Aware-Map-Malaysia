@@ -25,6 +25,8 @@ import com.personal.rainroute.core.SpeedLimit
 import com.personal.rainroute.core.LatLon
 import com.personal.rainroute.core.MetMalaysia
 import com.personal.rainroute.core.NavTracker
+import com.personal.rainroute.core.OffRouteAction
+import com.personal.rainroute.core.OffRouteMonitor
 import com.personal.rainroute.core.RainLevel
 import com.personal.rainroute.core.TravelMode
 import com.personal.rainroute.ui.MainActivity
@@ -50,7 +52,8 @@ class TripService : Service() {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var wakeLock: PowerManager.WakeLock? = null
-    private var offRouteFixes = 0
+    private val offRoute = OffRouteMonitor()
+    private var turnBackShown = false
     private var lastReroute = 0L
     private var announced: String? = null
     private var alertedLevel = RainLevel.DRY
@@ -122,18 +125,29 @@ class TripService : Service() {
         getSystemService(NotificationManager::class.java)
             .notify(TRIP_ID, tripNotification("${distanceText(progress.metersToNext)}: ${progress.nextInstruction}"))
 
-        val stage = if (progress.metersToNext < 60) "now" else if (progress.metersToNext < 300) "soon" else null
+        val stage = if (progress.offRoute) null else if (progress.metersToNext < 60) "now" else if (progress.metersToNext < 300) "soon" else null
         if (stage != null && announced != "$stage ${progress.nextInstruction}") {
             announced = "$stage ${progress.nextInstruction}"
             say(if (stage == "soon") "In ${distanceText(progress.metersToNext)}, ${progress.nextInstruction}" else progress.nextInstruction)
         }
 
         // Rail positions drift underground, so rail trips are never rerouted.
-        offRouteFixes = if (progress.offRoute && !route.rail) offRouteFixes + 1 else 0
+        if (route.rail) return
         val nowMs = System.currentTimeMillis()
-        if (offRouteFixes >= 4 && nowMs - lastReroute > 30_000 && rerouteJob?.isActive != true) {
-            lastReroute = nowMs
-            reroute(position)
+        when (offRoute.update(progress.offRoute, progress.awayMeters, nowMs)) {
+            OffRouteAction.TURN_BACK -> {
+                turnBackShown = true
+                Trip.state.update { it.copy(message = "Off route. Turn back to rejoin it") }
+                say("You are off the route. Please turn back")
+            }
+            OffRouteAction.REROUTE -> if (nowMs - lastReroute > 20_000 && rerouteJob?.isActive != true) {
+                lastReroute = nowMs
+                reroute(position)
+            }
+            OffRouteAction.NONE -> if (turnBackShown && !progress.offRoute) {
+                turnBackShown = false
+                Trip.state.update { if (it.message?.startsWith("Off route. Turn back") == true) it.copy(message = null) else it }
+            }
         }
     }
 
@@ -173,6 +187,8 @@ class TripService : Service() {
             try {
                 val route = app.settings.load().let { app.planner.plan(from, destination, mode, it.avoidTolls, state.stops, preferMainRoads = it.preferMainRoads) }
                 limitsUntil = -1.0
+                offRoute.reset()
+                turnBackShown = false
                 Trip.state.update { it.copy(route = route, rain = null, message = "Rerouted") }
                 say("Route updated")
             } catch (e: CancellationException) {
