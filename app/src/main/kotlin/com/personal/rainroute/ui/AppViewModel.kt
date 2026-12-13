@@ -466,12 +466,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- Elevation ----
 
+    /** Heights from the offline file when it is installed and covers the points, otherwise from the online service. */
+    private suspend fun heightsFor(points: List<LatLon>): List<Double> {
+        withContext(Dispatchers.IO) { app.offline.elevation()?.heights(points) }?.let { return it }
+        try {
+            return app.weather.elevations(points).also { check(it.size == points.size) { "The elevation service gave an incomplete answer" } }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error("No internet and no offline elevation file. Build one with \"Build offline elevation data\" and import it in Settings. (${e.message})")
+        }
+    }
+
     fun showRouteElevation() {
         val r = route ?: return
         task("Getting heights") {
             val spots = Elevation.sample(r.shape, r.cumulative)
-            val heights = app.weather.elevations(spots.map { it.first })
-            check(heights.size == spots.size) { "The elevation service gave an incomplete answer" }
+            val heights = heightsFor(spots.map { it.first })
             elevationTitle = "Route to ${routeTo?.name ?: "destination"}"
             elevation = ElevationProfile(spots.map { it.second }, heights)
         }
@@ -486,9 +497,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val profile = own ?: run {
                 val shape = points.map { it.point }
                 val spots = Elevation.sample(shape)
-                val heights = app.weather.elevations(spots.map { it.first })
-                check(heights.size == spots.size) { "The elevation service gave an incomplete answer" }
-                ElevationProfile(spots.map { it.second }, heights)
+                ElevationProfile(spots.map { it.second }, heightsFor(spots.map { it.first }))
             }
             elevationTitle = info.name
             elevation = profile

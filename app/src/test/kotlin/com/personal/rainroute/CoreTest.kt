@@ -717,4 +717,134 @@ class CoreTest {
         // Waiting too long reroutes even without getting further away.
         assertEquals(OffRouteAction.REROUTE, m.update(true, 75.0, 27_500))
     }
+
+    // ---- offline elevation and speed limit files ----
+
+    private fun be(vararg parts: Any): ByteArray {
+        val bytes = java.io.ByteArrayOutputStream()
+        val out = java.io.DataOutputStream(bytes)
+        parts.forEach {
+            when (it) {
+                is Int -> out.writeInt(it)
+                is Short -> out.writeShort(it.toInt())
+                is ByteArray -> out.write(it)
+                is String -> out.write(it.toByteArray())
+                else -> error("unsupported $it")
+            }
+        }
+        return bytes.toByteArray()
+    }
+
+    private fun zlib(data: ByteArray): ByteArray {
+        val deflater = java.util.zip.Deflater(9)
+        deflater.setInput(data)
+        deflater.finish()
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (!deflater.finished()) out.write(buffer, 0, deflater.deflate(buffer))
+        deflater.end()
+        return out.toByteArray()
+    }
+
+    /** Writes an elevation file the way scripts/build_elevation.py does. [height] is (row from the north, column). */
+    private fun demFile(samples: Int, tiles: Map<Pair<Int, Int>, (Int, Int) -> Int>): java.io.File {
+        val blobs = tiles.map { (corner, height) ->
+            val raw = java.io.ByteArrayOutputStream()
+            val out = java.io.DataOutputStream(raw)
+            for (row in 0 until samples) {
+                var previous = 0
+                for (col in 0 until samples) {
+                    val v = height(row, col)
+                    out.writeShort((v - previous).toShort().toInt()) // differences wrap like int16
+                    previous = v
+                }
+            }
+            corner to zlib(raw.toByteArray())
+        }
+        var offset = 6 + 4 + 4 + 12 * blobs.size
+        val file = java.io.File.createTempFile("test", ".dem").apply { deleteOnExit() }
+        val head = java.io.ByteArrayOutputStream()
+        head.write(be("RRDEM1", blobs.size, samples))
+        blobs.forEach { (corner, blob) ->
+            head.write(be(corner.first.toShort(), corner.second.toShort(), offset, blob.size))
+            offset += blob.size
+        }
+        file.writeBytes(head.toByteArray() + blobs.fold(ByteArray(0)) { a, b -> a + b.second })
+        return file
+    }
+
+    @Test fun offlineElevationFile() {
+        val void = -32768
+        val file = demFile(
+            101,
+            mapOf((3 to 101) to { row: Int, col: Int -> if (row == 10 && col == 10) void else 100 + 2 * col + row }),
+        )
+        assertTrue(ElevationGrid.isElevationFile(file.readBytes()))
+        val grid = ElevationGrid.open(file)!!
+        // 101 samples span one degree: 100 steps. Latitude 3.5 is row 50, longitude 101.25 is column 25.
+        assertEquals(100.0 + 2 * 25 + 50, grid.heightAt(3.5, 101.25)!!, 0.001)
+        // Half way between columns 25 and 26: one more metre.
+        assertEquals(100.0 + 2 * 25.5 + 50, grid.heightAt(3.5, 101.255)!!, 0.001)
+        // Half way between rows 50 and 51 (rows run north to south).
+        assertEquals(100.0 + 2 * 25 + 50.5, grid.heightAt(3.495, 101.25)!!, 0.001)
+        // A hole falls back to the nearest sample that has data.
+        assertEquals(100.0 + 2 * 11 + 10, grid.heightAt(3.0 + (1 - 10.2 / 100), 101.0 + 10.2 / 100)!!, 0.001)
+        // A tile that is not in the file.
+        assertNull(grid.heightAt(4.5, 101.5))
+
+        val inside = (0 until 10).map { LatLon(3.5, 101.2 + it * 0.01) }
+        assertEquals(10, grid.heights(inside)!!.size)
+        // One point outside the file is filled from its neighbour; many are not worth trusting.
+        val oneGap = inside + LatLon(9.0, 101.2)
+        assertEquals(11, grid.heights(oneGap)!!.size)
+        assertEquals(grid.heights(oneGap)!![9], grid.heights(oneGap)!![10], 0.001)
+        assertNull(grid.heights(listOf(LatLon(9.0, 101.2), LatLon(9.1, 101.2))))
+        assertNull(ElevationGrid.open(java.io.File.createTempFile("bad", ".dem").apply { writeText("nope"); deleteOnExit() }))
+    }
+
+    /** Writes a speed limit file like scripts/build_limits.py: cells of 2000 units (0.02 degrees). */
+    private fun limitFile(cells: Map<Pair<Int, Int>, List<Pair<Int, List<Pair<Int, Int>>>>>): java.io.File {
+        val blobs = cells.map { (cell, ways) ->
+            val raw = java.io.ByteArrayOutputStream()
+            raw.write(be(ways.size))
+            ways.forEach { (kmh, points) ->
+                raw.write(byteArrayOf(kmh.toByte()))
+                raw.write(be(points.size.toShort()))
+                raw.write(be(points[0].first, points[0].second))
+                points.zipWithNext().forEach { (a, b) -> raw.write(be((b.first - a.first).toShort(), (b.second - a.second).toShort())) }
+            }
+            cell to zlib(raw.toByteArray())
+        }
+        var offset = 6 + 4 + 4 + 16 * blobs.size
+        val head = java.io.ByteArrayOutputStream()
+        head.write(be("RRLIM1", 2000, blobs.size))
+        blobs.forEach { (cell, blob) ->
+            head.write(be(cell.first, cell.second, offset, blob.size))
+            offset += blob.size
+        }
+        val file = java.io.File.createTempFile("test", ".lim").apply { deleteOnExit() }
+        file.writeBytes(head.toByteArray() + blobs.fold(ByteArray(0)) { a, b -> a + b.second })
+        return file
+    }
+
+    @Test fun offlineSpeedLimitFile() {
+        // Cell (150, 5050) covers latitude 3.00-3.02 and longitude 101.00-101.02.
+        val road = 90 to listOf(300_100 to 10_100_500, 300_100 to 10_101_500) // east-west at 3.001, 101.005 to 101.015
+        val crossing = 60 to listOf(300_100 to 10_101_900, 300_100 to 10_102_100) // runs into the next cell east
+        val file = limitFile(
+            mapOf(
+                (150 to 5050) to listOf(road, crossing),
+                (150 to 5051) to listOf(crossing),
+            ),
+        )
+        assertTrue(LimitIndex.isLimitFile(file.readBytes()))
+        val index = LimitIndex.open(file)!!
+        val near = index.waysNear(listOf(LatLon(3.001, 101.010)))
+        assertEquals(setOf(90, 60), near.map { it.kmh }.toSet()) // the crossing road is in a neighbouring cell too
+        assertEquals(90, SpeedLimit.at(near, LatLon(3.0011, 101.010)))
+        // The crossing road is stored in two cells but comes back once.
+        assertEquals(1, index.waysNear(listOf(LatLon(3.001, 101.0195), LatLon(3.001, 101.0205))).count { it.kmh == 60 })
+        assertTrue(index.waysNear(listOf(LatLon(5.0, 102.0))).isEmpty())
+        assertNull(LimitIndex.open(java.io.File.createTempFile("bad", ".lim").apply { writeText("nope"); deleteOnExit() }))
+    }
 }

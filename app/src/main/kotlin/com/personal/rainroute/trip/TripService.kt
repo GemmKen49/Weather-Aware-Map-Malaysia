@@ -40,6 +40,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /** Keeps navigation and rain checks running with the screen off. */
@@ -166,9 +167,11 @@ class TripService : Service() {
         if (to - from < 50) return
         val n = Math.ceil((to - from) / 250.0).toInt().coerceAtLeast(1)
         val points = (0..n).map { Geo.pointAt(route.shape, route.cumulative, from + (to - from) * it / n) }
+        val offline = app.offline.limits()
         limitJob = scope.launch {
             try {
-                val found = app.weather.speedLimits(points)
+                // With the offline file installed no internet is used for limits at all.
+                val found = if (offline != null) withContext(Dispatchers.IO) { offline.waysNear(points) } else app.weather.speedLimits(points)
                 limitWays = (limitWays + found).distinctBy { it.shape.first() to it.kmh }.takeLast(400)
                 limitsUntil = to
             } catch (e: CancellationException) {

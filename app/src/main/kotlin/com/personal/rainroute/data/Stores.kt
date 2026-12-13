@@ -3,7 +3,9 @@ package com.personal.rainroute.data
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.personal.rainroute.core.ElevationGrid
 import com.personal.rainroute.core.LatLon
+import com.personal.rainroute.core.LimitIndex
 import com.personal.rainroute.core.Place
 import com.personal.rainroute.core.PlaceSearch
 import com.personal.rainroute.core.Places
@@ -163,6 +165,8 @@ enum class OfflineKind(val fileName: String, val label: String) {
     ROUTING("valhalla_tiles.tar", "Offline routing"),
     RAIL("rail.json", "LRT/MRT network"),
     SEARCH("places.tsv", "Place search index"),
+    ELEVATION("elevation.dem", "Offline elevation"),
+    LIMITS("limits.lim", "Offline speed limits"),
 }
 
 class OfflineFiles(private val context: Context) {
@@ -171,6 +175,45 @@ class OfflineFiles(private val context: Context) {
     fun file(kind: OfflineKind) = File(dir, kind.fileName)
 
     fun has(kind: OfflineKind) = file(kind).length() > 0
+
+    private var grid: ElevationGrid? = null
+    private var gridStamp = -1L
+    private var limitIndex: LimitIndex? = null
+    private var limitStamp = -1L
+
+    /** The offline heights, or null when no elevation file is installed. Reopened when the file is replaced. */
+    @Synchronized
+    fun elevation(): ElevationGrid? {
+        val f = file(OfflineKind.ELEVATION)
+        if (f.length() == 0L) {
+            grid = null
+            gridStamp = -1L
+            return null
+        }
+        val stamp = f.lastModified() xor f.length()
+        if (stamp != gridStamp) {
+            grid = ElevationGrid.open(f)
+            gridStamp = stamp
+        }
+        return grid
+    }
+
+    /** The offline speed limits, or null when no limit file is installed. */
+    @Synchronized
+    fun limits(): LimitIndex? {
+        val f = file(OfflineKind.LIMITS)
+        if (f.length() == 0L) {
+            limitIndex = null
+            limitStamp = -1L
+            return null
+        }
+        val stamp = f.lastModified() xor f.length()
+        if (stamp != limitStamp) {
+            limitIndex = LimitIndex.open(f)
+            limitStamp = stamp
+        }
+        return limitIndex
+    }
 
     fun rail(): RailNetwork? =
         if (!has(OfflineKind.RAIL)) null else runCatching { RailNetwork.parse(file(OfflineKind.RAIL).readText()) }.getOrNull()
@@ -189,7 +232,9 @@ class OfflineFiles(private val context: Context) {
             "tar" -> OfflineKind.ROUTING
             "json" -> OfflineKind.RAIL
             "tsv" -> OfflineKind.SEARCH
-            else -> error("Pick a .pmtiles, .tar, rail .json or places .tsv file")
+            "dem" -> OfflineKind.ELEVATION
+            "lim" -> OfflineKind.LIMITS
+            else -> error("Pick a .pmtiles, .tar, rail .json, places .tsv, elevation .dem or speed limit .lim file")
         }
         val temp = File(dir, kind.fileName + ".part")
         try {
@@ -200,6 +245,12 @@ class OfflineFiles(private val context: Context) {
                 val magic = ByteArray(7)
                 temp.inputStream().use { it.read(magic) }
                 require(String(magic) == "PMTiles") { "Not a PMTiles map file" }
+            }
+            if (kind == OfflineKind.ELEVATION || kind == OfflineKind.LIMITS) {
+                val head = ByteArray(6)
+                temp.inputStream().use { it.read(head) }
+                if (kind == OfflineKind.ELEVATION) require(ElevationGrid.isElevationFile(head)) { "Not an elevation file" }
+                else require(LimitIndex.isLimitFile(head)) { "Not a speed limit file" }
             }
             if (kind == OfflineKind.RAIL) require(RailNetwork.parse(temp.readText()).stations.isNotEmpty()) { "No stations found" }
             if (kind == OfflineKind.SEARCH) {
