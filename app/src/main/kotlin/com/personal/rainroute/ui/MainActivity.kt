@@ -92,6 +92,7 @@ private fun Root(vm: AppViewModel) {
             // The GPS course is only trustworthy while moving; standing still it jumps around.
             vm.course = if (it.hasBearing() && it.hasSpeed() && it.speed > 1.5f) it.bearing.toDouble() else null
             vm.courseAt = System.currentTimeMillis()
+            vm.fixAt = vm.courseAt
         } }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissionRound++ }
     val wanted = remember {

@@ -56,6 +56,16 @@ object MetMalaysia {
     fun relevant(warnings: List<Warning>, states: Set<String>): List<Warning> =
         warnings.filter { w -> w.states.any { it in states } }
 
+    /**
+     * The warnings for [states] that have not been announced yet, and the keys to remember afterwards. Only warnings
+     * still active are remembered, so one that ends and later comes back is announced again.
+     */
+    fun unannounced(warnings: List<Warning>, states: Set<String>, announced: Set<String>): Pair<List<Warning>, Set<String>> {
+        val current = relevant(warnings, states)
+        val fresh = current.filter { it.key !in announced }.distinctBy { it.key }
+        return fresh to current.map { it.key }.toSet()
+    }
+
     fun parseTime(value: String): Long? =
         runCatching { LocalDateTime.parse(value.take(19)).toEpochSecond(MALAYSIA) }.getOrNull()
 

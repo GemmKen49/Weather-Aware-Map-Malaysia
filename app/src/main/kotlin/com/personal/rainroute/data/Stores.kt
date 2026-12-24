@@ -21,6 +21,8 @@ data class AppSettings(
     val useRail: Boolean = false,
     val rainAlerts: Boolean = true,
     val hazeAlerts: Boolean = true,
+    /** A notification for each new official MET Malaysia warning for [states], also outside trips. */
+    val warningAlerts: Boolean = true,
     /** A notification when the chance of rain at the weather location reaches [rainChanceThreshold] percent. */
     val rainChanceAlerts: Boolean = true,
     val rainChanceThreshold: Int = 50,
@@ -47,6 +49,7 @@ class SettingsStore(context: Context) {
             useRail = prefs.getBoolean("useRail", d.useRail),
             rainAlerts = prefs.getBoolean("rainAlerts", d.rainAlerts),
             hazeAlerts = prefs.getBoolean("hazeAlerts", d.hazeAlerts),
+            warningAlerts = prefs.getBoolean("warningAlerts", d.warningAlerts),
             rainChanceAlerts = prefs.getBoolean("rainChanceAlerts", d.rainChanceAlerts),
             rainChanceThreshold = prefs.getInt("rainChanceThreshold", d.rainChanceThreshold).coerceIn(10, 100),
             checkMinutes = prefs.getInt("checkMinutes", d.checkMinutes),
@@ -67,6 +70,7 @@ class SettingsStore(context: Context) {
             .putBoolean("useRail", s.useRail)
             .putBoolean("rainAlerts", s.rainAlerts)
             .putBoolean("hazeAlerts", s.hazeAlerts)
+            .putBoolean("warningAlerts", s.warningAlerts)
             .putBoolean("rainChanceAlerts", s.rainChanceAlerts)
             .putInt("rainChanceThreshold", s.rainChanceThreshold.coerceIn(10, 100))
             .putInt("checkMinutes", s.checkMinutes)

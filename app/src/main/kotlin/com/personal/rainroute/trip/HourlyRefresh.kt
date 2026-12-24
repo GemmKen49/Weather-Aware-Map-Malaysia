@@ -62,12 +62,13 @@ object HourlyRefresh {
     /** One refresh. Only for people who have used the weather (so nothing is fetched for a place never chosen). */
     suspend fun run(app: App, force: Boolean) {
         if (app.weather.savedLocal() == null) return
-        runCatching { app.weather.warnings(force) }
+        val warnings = runCatching { app.weather.warnings(force) }.getOrNull()?.value
+        val s = app.settings.load()
+        if (warnings != null && s.warningAlerts) WarningAlert.notify(app, WarningAlert.fresh(app, warnings, s.states))
         val fresh = runCatching {
             app.weather.local(app.memory.weatherPoint(), force = force, label = app.memory.weatherSpot()?.name)
         }.getOrNull() ?: return
         WeatherWidget.refreshAll(app)
-        val s = app.settings.load()
         HazeAlert.check(app, fresh.value.overview.air, fresh.value.area, s.hazeAlerts)
         // A saved copy kept because there was no internet is old news, so only fresh forecasts can alert.
         if (!fresh.stale) RainChanceAlert.check(app, fresh.value.overview, fresh.value.area, s.rainChanceAlerts, s.rainChanceThreshold)

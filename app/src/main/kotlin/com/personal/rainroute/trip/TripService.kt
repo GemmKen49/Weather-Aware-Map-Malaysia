@@ -59,7 +59,6 @@ class TripService : Service() {
     private var announced: String? = null
     private var alertedLevel = RainLevel.DRY
     private var alertedAt = 0L
-    private val alertedWarnings = HashSet<String>()
 
     // Posted speed limits on the road ahead, fetched in stretches of about 4 km.
     private var limitWays: List<LimitWay> = emptyList()
@@ -192,7 +191,13 @@ class TripService : Service() {
                 limitsUntil = -1.0
                 offRoute.reset()
                 turnBackShown = false
-                Trip.state.update { it.copy(route = route, rain = null, message = "Rerouted") }
+                Trip.state.update { st ->
+                    // Keep what was already driven, joined to the new route at the spot where the reroute began.
+                    val old = st.route
+                    val along = st.progress?.alongMeters
+                    val gone = if (old != null && along != null) Geo.slice(old.shape, old.cumulative, 0.0, along.coerceAtMost(old.cumulative.last())) else emptyList()
+                    st.copy(route = route, rain = null, progress = null, message = "Rerouted", driven = st.driven + gone + listOfNotNull(st.position))
+                }
                 say("Route updated")
             } catch (e: CancellationException) {
                 throw e
@@ -245,14 +250,9 @@ class TripService : Service() {
         } catch (e: Exception) {
             return
         }
-        MetMalaysia.relevant(active, states).filter { alertedWarnings.add(it.key) }.forEach { w ->
-            getSystemService(NotificationManager::class.java).notify(
-                WARNING_ID + (w.key.hashCode() and 0xFFFF),
-                builder(RAIN, "MET Malaysia warning", "${w.title}: ${w.states.joinToString(", ")}")
-                    .setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).build(),
-            )
-            say("Weather warning. ${w.title}")
-        }
+        val fresh = WarningAlert.fresh(app, active, states)
+        if (app.settings.load().warningAlerts) WarningAlert.notify(app, fresh)
+        fresh.forEach { say("Weather warning. ${it.title}") }
     }
 
     private fun maybeAlert(mode: TravelMode, level: RainLevel, summary: String) {
@@ -315,7 +315,6 @@ class TripService : Service() {
         private const val RAIN = "rain"
         private const val TRIP_ID = 1
         private const val RAIN_ID = 2
-        private const val WARNING_ID = 100
         private const val STOP = "com.personal.rainroute.STOP"
 
         fun start(context: Context) =

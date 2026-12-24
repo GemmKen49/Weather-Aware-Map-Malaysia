@@ -62,7 +62,7 @@ private fun saveView(vm: AppViewModel, map: MapLibreMap) {
 @Composable
 fun OfflineMap(
     vm: AppViewModel, route: Route?, rain: RouteRain?, me: LatLon?, follow: Boolean,
-    recording: List<LatLon>, alongMeters: Double?, modifier: Modifier = Modifier,
+    recording: List<LatLon>, alongMeters: Double?, driven: List<LatLon>, modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val mapView = remember {
@@ -120,6 +120,7 @@ fun OfflineMap(
                 val c = ready.cameraPosition
                 vm.mapBearing = c.bearing
                 vm.mapZoom = c.zoom
+                vm.mapTilt = c.tilt
                 c.target?.let { vm.mapLat = it.latitude }
             }
             ready.addOnCameraIdleListener { saveView(vm, ready) }
@@ -165,10 +166,12 @@ fun OfflineMap(
         )
     }
     val alongBucket = alongMeters?.let { (it / 10).toInt() }
-    LaunchedEffect(style, route, alongBucket) {
-        val passed = if (route == null || alongMeters == null || alongMeters < 5) null
+    LaunchedEffect(style, route, alongBucket, driven) {
+        val onRoute = if (route == null || alongMeters == null || alongMeters < 5) emptyList()
         else Geo.slice(route.shape, route.cumulative, 0.0, alongMeters.coerceAtMost(route.cumulative.last()))
-        set("passed", MapStyle.line(passed?.takeIf { it.size >= 2 }))
+        // Road driven before a reroute, then the driven part of the new route.
+        val passed = driven + onRoute
+        set("passed", MapStyle.line(passed.takeIf { it.size >= 2 }))
     }
     val turns = remember(route) { route?.let { Turns.of(it) }.orEmpty() }
     LaunchedEffect(style, turns, alongBucket) {
@@ -239,6 +242,7 @@ fun OfflineMap(
     // A trip starts following "me"; when it ends the map is levelled out again.
     LaunchedEffect(map, follow) {
         val m = map ?: return@LaunchedEffect
+        vm.tiltOverride = null // each trip starts from the default: tilted while navigating
         if (follow) {
             vm.camMode = CamMode.HEADING
         } else if (m.cameraPosition.tilt > 0.5) {
@@ -247,17 +251,32 @@ fun OfflineMap(
         }
     }
     // Keep "me" in the middle with the map turned the way I face, like a navigation view.
-    LaunchedEffect(map, vm.camMode, me) {
+    // Following only turns the map, except while navigating, where it also tilts. Tapping the scale bar flips that.
+    var following by remember { mutableStateOf(false) }
+    LaunchedEffect(map, vm.camMode, me, vm.tiltOverride) {
         val m = map ?: return@LaunchedEffect
+        if (vm.camMode != CamMode.HEADING) {
+            following = false
+            return@LaunchedEffect
+        }
         val here = me ?: return@LaunchedEffect
-        if (vm.camMode != CamMode.HEADING) return@LaunchedEffect
+        var zoomIn = !following // zoom in once when following starts, then leave the zoom to me
+        following = true
+        val tilt = if (vm.tiltOverride ?: follow) 45.0 else 0.0
         snapshotFlow { facing() }.distinctUntilChanged { a, b -> sameFacing(a, b) }.collect { face ->
             val now = m.cameraPosition
-            val zoom = if (now.tilt < 1.0) 17.0 else now.zoom // zoom in once, then leave the zoom to me
             val next = CameraPosition.Builder()
-                .target(LatLng(here.lat, here.lon)).zoom(zoom).bearing(face ?: now.bearing).tilt(45.0).build()
+                .target(LatLng(here.lat, here.lon)).zoom(if (zoomIn) 17.0 else now.zoom).bearing(face ?: now.bearing).tilt(tilt).build()
+            zoomIn = false
             m.easeCamera(CameraUpdateFactory.newCameraPosition(next), 500)
         }
+    }
+    // Not following: the scale bar just tilts or levels the map where it is.
+    LaunchedEffect(map, vm.tiltOverride) {
+        val m = map ?: return@LaunchedEffect
+        val want = vm.tiltOverride ?: return@LaunchedEffect
+        if (vm.camMode == CamMode.HEADING) return@LaunchedEffect
+        m.easeCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).tilt(if (want) 45.0 else 0.0).build()), 400)
     }
 
     AndroidView(factory = { mapView }, modifier = modifier)

@@ -3,6 +3,7 @@ package com.personal.rainroute.ui
 import android.app.Application
 import android.net.Uri
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -134,6 +135,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** Direction of travel from the GPS (true north, degrees) while moving, and when it was measured. */
     var course by mutableStateOf<Double?>(null)
     var courseAt = 0L
+    /** When the last GPS fix arrived, for showing things only while the GPS is working. */
+    var fixAt by mutableLongStateOf(0L)
+    /** The map's current tilt, and a tilt chosen by tapping the scale bar (null: tilted only while navigating). */
+    var mapTilt by mutableStateOf(0.0)
+    var tiltOverride by mutableStateOf<Boolean?>(null)
     var local by mutableStateOf<Cached<LocalWeather>?>(null)
         private set
     var weatherError by mutableStateOf<String?>(null)

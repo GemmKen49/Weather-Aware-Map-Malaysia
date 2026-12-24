@@ -264,6 +264,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 vm.update(s.copy(checkMinutes = it.substringBefore(' ').toInt()))
             }
             Toggle("Haze alerts (air quality above 100)", s.hazeAlerts) { vm.update(s.copy(hazeAlerts = it)) }
+            Toggle("MET Malaysia warnings for your states (hourly, also outside trips)", s.warningAlerts) { vm.update(s.copy(warningAlerts = it)) }
             Toggle("Rain chance alerts (weather location)", s.rainChanceAlerts) { vm.update(s.copy(rainChanceAlerts = it)) }
             if (s.rainChanceAlerts) {
                 Dropdown("Alert when the chance reaches", listOf(30, 40, 50, 60, 70, 80, 90).map { "$it%" }, "${s.rainChanceThreshold}%") {

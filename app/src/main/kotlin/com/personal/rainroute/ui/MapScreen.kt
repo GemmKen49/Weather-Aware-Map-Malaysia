@@ -52,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -138,15 +139,16 @@ private fun SearchRow(name: String, detail: String, point: LatLon, me: LatLon?, 
     }
 }
 
-/** Simple distance ruler, like Organic Maps. It sits on the panel, next to the compass. */
+/** Simple distance ruler, like Organic Maps. It sits on the panel, next to the compass. Tap it to tilt or level the map. */
 @Composable
-private fun ScaleBar(zoom: Double, lat: Double) {
+private fun ScaleBar(zoom: Double, lat: Double, onClick: () -> Unit) {
     val perDp = Geo.metersPerDp(lat, zoom)
     if (perDp.isNaN() || perDp <= 0.0) return
     val meters = Geo.scaleStep(80.0 * perDp)
     val width = (meters / perDp).toFloat()
     Column(
-        Modifier.background(Color.White.copy(alpha = 0.78f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 3.dp),
+        Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick)
+            .background(Color.White.copy(alpha = 0.78f)).padding(horizontal = 6.dp, vertical = 3.dp),
     ) {
         Text(Geo.scaleLabel(meters), style = MaterialTheme.typography.labelSmall, color = Color.Black)
         Canvas(Modifier.width(width.dp).height(6.dp)) {
@@ -339,6 +341,14 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
             TrackService.start(context)
         }
     }
+    // Ticks so the Record button disappears when the GPS goes quiet.
+    var clock by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5_000)
+            clock = System.currentTimeMillis()
+        }
+    }
     /** First tap turns the map north-up. The next one centres on me and turns the map the way I face. */
     fun compassTap() {
         val northUp = kotlin.math.abs((((vm.mapBearing + 180) % 360) + 360) % 360 - 180) < 1.0
@@ -366,6 +376,7 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
             follow = trip.active,
             recording = rec.shape,
             alongMeters = if (trip.active) trip.progress?.alongMeters else null,
+            driven = if (trip.active) trip.driven else emptyList(),
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -528,16 +539,17 @@ fun MapScreen(vm: AppViewModel, onStartTrip: () -> Unit) {
 
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             Box(Modifier.fillMaxWidth()) {
-                if (!routing && slot == null) {
-                    Column(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Only while the GPS is working (or a recording is running, so it can be stopped), and clear of the map credit.
+                if (!routing && slot == null && (rec.active || clock - vm.fixAt < 20_000)) {
+                    Column(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 52.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilledTonalButton(onClick = { toggleRecording() }) { Text(if (rec.active) "Stop rec" else "● Record") }
                     }
                 }
                 Box(Modifier.align(Alignment.BottomCenter)) {
-                    MiniCompass(vm.mapBearing, vm.camMode == CamMode.HEADING, vm.position != null) { compassTap() }
+                    MiniCompass(vm.mapBearing) { compassTap() }
                 }
                 if (slot == null) {
-                    Box(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp)) { ScaleBar(vm.mapZoom, vm.mapLat) }
+                    Box(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp)) { ScaleBar(vm.mapZoom, vm.mapLat) { vm.tiltOverride = vm.mapTilt < 1.0 } }
                 }
             }
             if (sections.isNotEmpty()) {

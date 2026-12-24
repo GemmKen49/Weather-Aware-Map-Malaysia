@@ -847,4 +847,19 @@ class CoreTest {
         assertTrue(index.waysNear(listOf(LatLon(5.0, 102.0))).isEmpty())
         assertNull(LimitIndex.open(java.io.File.createTempFile("bad", ".lim").apply { writeText("nope"); deleteOnExit() }))
     }
+
+    @Test fun metWarningsAnnouncedOnce() {
+        val flood = Warning("Flood warning", "Heavy rain in Selangor and Perak.", null, null)
+        val heat = Warning("Heat warning", "Hot weather in Kedah.", null, null)
+        val states = setOf("Selangor")
+        val (first, remembered) = MetMalaysia.unannounced(listOf(flood, heat), states, emptySet())
+        assertEquals(listOf(flood), first) // the heat warning is for another state
+        val (again, kept) = MetMalaysia.unannounced(listOf(flood, heat), states, remembered)
+        assertTrue(again.isEmpty())
+        assertEquals(remembered, kept)
+        // Once it ends it is forgotten, so the same warning coming back is announced again.
+        val (none, forgotten) = MetMalaysia.unannounced(emptyList(), states, remembered)
+        assertTrue(none.isEmpty() && forgotten.isEmpty())
+        assertEquals(listOf(flood), MetMalaysia.unannounced(listOf(flood), states, forgotten).first)
+    }
 }

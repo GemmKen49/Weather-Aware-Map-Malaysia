@@ -19,6 +19,8 @@ data class TripState(
     val speedKmh: Double? = null,
     val speedLimit: Int? = null,
     val message: String? = null,
+    /** Road already driven on earlier routes of this trip, kept when a reroute replaces the route. */
+    val driven: List<LatLon> = emptyList(),
 )
 
 /** The single source of truth shared between the trip service and the screens. */

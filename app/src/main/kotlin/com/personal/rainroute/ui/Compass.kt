@@ -166,27 +166,14 @@ private fun DrawScope.drawDial(
 
 /**
  * Map overlay, also the "me" button. Only the top half of the dial shows, the rest sinks into the bottom bar.
- * It turns north-up first; tapped again it centres on you and turns the map the way you face. The little arrow
- * is lit while the map is following you.
+ * Tapping it turns the map north-up; tapped again it centres on you and turns the map the way you face.
  */
 @Composable
-fun MiniCompass(mapBearing: Double, following: Boolean, hasPosition: Boolean, onClick: () -> Unit) {
+fun MiniCompass(mapBearing: Double, onClick: () -> Unit) {
     val measurer = rememberTextMeasurer()
     Box(Modifier.width(104.dp).height(52.dp).clickable(onClick = onClick)) {
         Canvas(Modifier.fillMaxSize().clipToBounds()) {
             drawDial(Offset(size.width / 2, size.height), size.width / 2, (-mapBearing).toFloat(), measurer, false, null)
-            val c = Offset(size.width / 2, size.height - 17.dp.toPx())
-            val r = 9.dp.toPx()
-            drawCircle(Color(0xCC0E161A), r + 3.dp.toPx(), c)
-            val colour = if (following) Color(0xFF42A5F5) else if (hasPosition) Color.White else Color(0xFF78909C)
-            val arrow = Path().apply {
-                moveTo(c.x, c.y - r)
-                lineTo(c.x + r * 0.75f, c.y + r * 0.8f)
-                lineTo(c.x, c.y + r * 0.3f)
-                lineTo(c.x - r * 0.75f, c.y + r * 0.8f)
-                close()
-            }
-            drawPath(arrow, colour)
         }
     }
 }
