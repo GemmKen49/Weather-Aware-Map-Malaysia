@@ -44,14 +44,29 @@ jobs:
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: bash gradlew testDebugUnitTest assembleDebug --stacktrace
 
-      - name: Collect APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk RainRoute.apk
+      # The release build is shrunk by R8, which can break libraries that reflect. It must not stop the debug APK.
+      - name: Build the release APK
+        id: release
+        continue-on-error: true
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: bash gradlew assembleRelease --stacktrace
+
+      - name: Collect APKs
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk RainRoute-debug.apk
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk RainRoute.apk
+          else
+            echo "::warning::The release build failed, so RainRoute.apk is the debug build. See the release step's log."
+            cp RainRoute-debug.apk RainRoute.apk
+          fi
 
       - name: Report APK size
         run: |
           {
             echo "### APK size"
-            echo "Total: $(du -h RainRoute.apk | cut -f1)"
+            echo "RainRoute.apk: $(du -h RainRoute.apk | cut -f1), RainRoute-debug.apk: $(du -h RainRoute-debug.apk | cut -f1)"
             echo '```'
             unzip -lv RainRoute.apk | sort -k1 -n -r | head -15
             echo '```'
@@ -60,12 +75,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: RainRoute-apk
-          path: RainRoute.apk
+          path: |
+            RainRoute.apk
+            RainRoute-debug.apk
 
       - name: Publish to the latest-apk release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view latest-apk >/dev/null 2>&1 || gh release create latest-apk --title "Latest APK" --notes "Newest build" --target "$GITHUB_SHA"
-          gh release upload latest-apk RainRoute.apk --clobber
+          gh release upload latest-apk RainRoute.apk RainRoute-debug.apk --clobber
           gh release edit latest-apk --notes "Build $GITHUB_RUN_NUMBER from $GITHUB_SHA"

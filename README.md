@@ -10,7 +10,7 @@ A personal, offline-first, rain-aware navigation app for Peninsular (West) Malay
 4. **Add file > Create new file**, name it `.github/workflows/unzip-push.yml`, paste the contents of that file, and commit.
 5. **Add file > Upload files**, upload `RainRoute.zip` (keep that exact name), and commit.
 6. **Actions > Create signing key > Run workflow**. Download the artifact, and save the text inside as a secret named `KEYSTORE_BASE64`. Delete the downloaded file afterwards, or keep it somewhere safe as your key backup.
-7. **Actions > Build APK > Run workflow**. Install `RainRoute.apk` from the `latest-apk` release.
+7. **Actions > Build APK > Run workflow**. Install `RainRoute.apk` (the optimised release build) from the `latest-apk` release. `RainRoute-debug.apk` is the same app as a debug build, signed with the same key: if the release build ever misbehaves, install that one over it.
 8. Run the data workflows you need from **Actions**: **Build offline map data**, **Build offline routing data**, **Build offline search data**, **Build offline LRT and MRT data**, **Build offline elevation data** and **Build offline speed limit data**. Each one rebuilds only its own file, so you can refresh one without the others. Download the files from the `offline-data` release over Wi-Fi.
 9. In the app: **Settings > Import a data file**, once per file.
 
@@ -87,7 +87,7 @@ Graphs in the app: a finger on a graph reads it without scrolling the page, and 
 
 RainRoute can hand its weather to my launcher (`personal-suite`) so the launcher draws it as its own widget, with day tabs, the hourly strip, graphs and a refresh button, without an Android app widget.
 
-- RainRoute exposes a read-only content provider, authority `com.personal.rainroute.weather`. `call("get")` returns the saved forecast as JSON (no network); `call("refresh")` fetches first (up to about 10 s, still obeying the 30 minute cache) and then returns it. The launcher is told through a `ContentObserver` whenever a newer forecast is saved.
+- RainRoute exposes a read-only content provider, authority `com.avesdrop.maps.weather` (the app id plus `.weather`). `call("get")` returns the saved forecast as JSON (no network); `call("refresh")` fetches first (up to about 10 s, still obeying the 30 minute cache) and then returns it. The launcher is told through a `ContentObserver` whenever a newer forecast is saved.
 - The provider has **no permission**: the two apps use different signing keys, so a signature permission cannot work. Any app on the phone can read the forecast and the area name. Fine for a personal phone; remove `ipc/WeatherProvider.kt` and its manifest entry to switch it off.
 - The JSON is built in `core/WidgetPayload.kt` (version 1; new fields can be added without breaking the launcher). The launcher side is in its repository: Settings > Launcher > Widgets > Add widgets > RainRoute weather.
 - The Android widget still works as before. Its extra line (humidity, pressure, visibility, cloud) now wraps to two lines instead of cutting off.
@@ -120,3 +120,7 @@ RainRoute can hand its weather to my launcher (`personal-suite`) so the launcher
 OpenStreetMap contributors (ODbL), Protomaps, Geofabrik, Valhalla and valhalla-mobile, MapLibre, MET Malaysia via data.gov.my, Prasarana GTFS, Open-Meteo (CC BY 4.0, non-commercial), RainViewer (personal use), Noto Sans (OFL).
 
 - **MET warnings:** every new official warning for your chosen states sends a notification (hourly background refresh, and during trips), once each. Switch off in Settings > Alerts. The **Record** button on the map shows only while the GPS is receiving.
+
+## App id and release build
+- The installed app id is `com.avesdrop.maps`. It is a different app from the earlier `com.personal.rainroute`: it has its own data, so places, settings and the offline files must be set up again (import them in Settings > Data and storage), and the old app can be uninstalled afterwards. The source code keeps the `com.personal.rainroute` package names, which only name the code.
+- `RainRoute.apk` is a release build: R8 shrinks the code and resources, and it is not debuggable. `app/proguard-rules.pro` keeps the map and routing libraries whole because they are called from native code. It is smoother than the debug build, mostly in the Compose screens. The first days can be slower while Android compiles the app in the background (it does this when the phone is idle and charging).

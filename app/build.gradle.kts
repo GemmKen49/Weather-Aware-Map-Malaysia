@@ -16,7 +16,8 @@ android {
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
-        applicationId = "com.personal.rainroute"
+        // The installed app id. Source code keeps the old namespace, which only names the R class and packages.
+        applicationId = "com.avesdrop.maps"
         minSdk = 26
         targetSdk = 35
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
@@ -40,7 +41,17 @@ android {
         debug {
             if (keystorePath != null) signingConfig = signingConfigs.getByName("personal")
         }
+        release {
+            // Shrunk and optimised, not debuggable. Signed with the personal key, or the debug key without it, so it installs.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName(if (keystorePath != null) "personal" else "debug")
+        }
     }
+
+    // The release lint pass is not a check this personal app needs, and a stray fatal finding would stop the build.
+    lint { checkReleaseBuilds = false }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21

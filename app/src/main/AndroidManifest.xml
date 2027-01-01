@@ -79,7 +79,7 @@
         <!-- Weather for my home screen app (see ipc/WeatherProvider.kt). Read-only, no permission: the apps are signed with different keys. -->
         <provider
             android:name=".ipc.WeatherProvider"
-            android:authorities="com.personal.rainroute.weather"
+            android:authorities="${applicationId}.weather"
             android:exported="true" />
         <service
             android:name=".trip.TrackService"

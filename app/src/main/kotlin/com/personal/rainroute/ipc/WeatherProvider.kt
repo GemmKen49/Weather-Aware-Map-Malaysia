@@ -16,7 +16,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * `call("get")` returns the saved forecast as JSON under [KEY_JSON] with no network use.
  * `call("refresh")` fetches first (up to ~10 s) and then returns the same, falling back to the saved copy.
- * Readers watch [URI] with a ContentObserver and are told whenever a newer forecast is saved.
+ * Readers watch [uri] with a ContentObserver and are told whenever a newer forecast is saved.
  *
  * The provider is exported without a permission, because the two apps are signed with different keys.
  * Any app on the phone can read the forecast and the area name. Fine for a personal phone.
@@ -63,8 +63,9 @@ class WeatherProvider : ContentProvider() {
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
 
     companion object {
-        const val AUTHORITY = "com.personal.rainroute.weather"
-        val URI: Uri = Uri.parse("content://$AUTHORITY")
+        /** The authority follows the app's id (declared as `${applicationId}.weather` in the manifest). */
+        fun authority(context: Context) = context.packageName + ".weather"
+        fun uri(context: Context): Uri = Uri.parse("content://" + authority(context))
         const val METHOD_GET = "get"
         const val METHOD_REFRESH = "refresh"
         const val KEY_JSON = "json"
@@ -73,7 +74,7 @@ class WeatherProvider : ContentProvider() {
 
         /** Tells watching apps that a newer forecast has been saved. */
         fun notifyChanged(context: Context) {
-            runCatching { context.contentResolver.notifyChange(URI, null) }
+            runCatching { context.contentResolver.notifyChange(uri(context), null) }
         }
     }
 }
